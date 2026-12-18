@@ -1,0 +1,639 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#0A1628">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="HIRO AI">
+  <title>HIRO AI | 現場状況対応AI &amp; 自己分析コーチング</title>
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" href="./icons/favicon.ico" sizes="any">
+  <link rel="icon" type="image/png" href="./icons/icon-192.png" sizes="192x192">
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <!-- ======================================================================
+       1. 認証・管理者承認ゲート画面（HIROシリーズ統一ロック画面）
+       ====================================================================== -->
+  <section id="authScreen" class="auth-screen">
+    <div class="auth-card">
+      <div class="auth-header">
+        <img src="./icons/icon-192.png" alt="HIRO AI Icon" class="auth-logo">
+        <h1 class="auth-title">HIRO <span>AI</span></h1>
+        <p class="auth-subtitle">現場状況対応マルチモーダルAI × 中井OS 自己分析コーチング</p>
+        <div id="authSyncStatus" class="sync-pill">🔄 同期ステータス確認中...</div>
+      </div>
+
+      <div class="auth-tabs">
+        <button class="auth-tab active" data-auth-tab="login">🔑 IDログイン</button>
+        <button class="auth-tab" data-auth-tab="apply">📝 利用申請</button>
+        <button class="auth-tab" data-auth-tab="admin">👑 管理者</button>
+      </div>
+
+      <div class="auth-body">
+        <!-- タブ1: 承認済みユーザー ID/PW ログイン -->
+        <form id="loginForm">
+          <div class="auth-notice">
+            どのデバイス（PC・スマホ・タブレット）からでも、承認済みの<strong>ログインID・パスワード</strong>で基本設定・診断・相談履歴を引き継いで利用できます。
+          </div>
+          <div class="form-group">
+            <label for="loginId">ログインID</label>
+            <input id="loginId" class="form-control" type="text" autocomplete="username" placeholder="例：tanaka01" required>
+          </div>
+          <div class="form-group">
+            <label for="loginPw">パスワード</label>
+            <input id="loginPw" class="form-control" type="password" autocomplete="current-password" placeholder="パスワードを入力" required>
+          </div>
+          <div id="loginOtpWrap" class="form-group hidden">
+            <label for="loginOtp">本人確認コード（2段階設定済ユーザーのみ）</label>
+            <input id="loginOtp" class="form-control" type="text" inputmode="numeric" maxlength="6" placeholder="6桁の確認コード">
+          </div>
+          <button type="submit" class="btn btn-primary btn-block">ログインして開始</button>
+          <div id="loginMessage" style="margin-top:10px;font-size:12.5px;color:#C62828;font-weight:700;"></div>
+        </form>
+
+        <!-- タブ2: 初回利用申請（管理者承認ゲート） -->
+        <form id="applyForm" class="hidden">
+          <div class="auth-notice">
+            <strong>【管理者承認制ゲート】</strong><br>
+            本アプリは管理者（中井）の承認後に利用可能となります。申請送信後、承認完了してからID・パスワードでログインしてください。
+          </div>
+          <div class="form-group">
+            <label for="applyName">お名前（必須）</label>
+            <input id="applyName" class="form-control" type="text" placeholder="例：山田 太郎" required>
+          </div>
+          <div class="form-group">
+            <label for="applyCompany">会社名・所属（必須）</label>
+            <input id="applyCompany" class="form-control" type="text" placeholder="例：株式会社HIROes" required>
+          </div>
+          <div class="form-group">
+            <label for="applyLoginId">希望ログインID（半角英数字・必須）</label>
+            <input id="applyLoginId" class="form-control" type="text" pattern="[A-Za-z0-9_.\-]{3,32}" placeholder="例：yamada01" required>
+          </div>
+          <div class="form-group">
+            <label for="applyPw">ログインパスワード（6文字以上・必須）</label>
+            <input id="applyPw" class="form-control" type="password" minlength="6" placeholder="6文字以上（※暗号化キーにも使用）" required>
+          </div>
+          <div class="form-group">
+            <label for="applyNote">担当工種・備考（任意）</label>
+            <input id="applyNote" class="form-control" type="text" placeholder="例：UR外壁修繕 監理補助">
+          </div>
+          <button type="submit" class="btn btn-gold btn-block">📩 管理者へ利用申請を送信する</button>
+          <div id="applyMessage" style="margin-top:10px;font-size:12.5px;font-weight:700;"></div>
+        </form>
+
+        <!-- タブ3: 管理者（中井さん）ログイン -->
+        <form id="adminLoginForm" class="hidden">
+          <div class="auth-notice">
+            管理者専用PINで即時ログインします。申請ユーザーの承認・停止・仮パスワード発行および抽象化育成サマリー（個人情報除外済）を確認できます。
+          </div>
+          <div class="form-group">
+            <label for="adminPinInput">管理者PIN（初期値：HIRO2026）</label>
+            <input id="adminPinInput" class="form-control" type="password" placeholder="管理者PINを入力" required>
+          </div>
+          <button type="submit" class="btn btn-primary btn-block">👑 管理者としてログイン</button>
+          <div id="adminLoginMessage" style="margin-top:10px;font-size:12.5px;color:#C62828;font-weight:700;"></div>
+        </form>
+      </div>
+    </div>
+  </section>
+
+  <!-- ======================================================================
+       2. メインアプリケーションシェル（ログイン後）
+       ====================================================================== -->
+  <div id="appShell" class="app-shell hidden">
+    <!-- PCサイドバー -->
+    <aside class="sidebar">
+      <div class="sidebar-brand">
+        <img src="./icons/icon-192.png" alt="HIRO AI">
+        <div class="sidebar-brand-text">
+          <h1>HIRO <span>AI</span></h1>
+          <p>HIROes 現場×育成OS</p>
+        </div>
+      </div>
+
+      <nav class="sidebar-nav">
+        <div class="nav-section-label">第一軸：状況対応AI</div>
+        <button class="nav-item active" data-view="field">
+          <span class="nav-icon">🏗️</span> 現場AI相談（写真・図面・音声）
+        </button>
+        <button class="nav-item" data-view="compare">
+          <span class="nav-icon">📑</span> 訂正指示 vs 修正ファイル照合
+        </button>
+
+        <div class="nav-section-label">第二軸：自己分析・コーチング</div>
+        <button class="nav-item" data-view="profile">
+          <span class="nav-icon">🧭</span> 基本設定24項目 ＆ 深層60問
+        </button>
+        <button class="nav-item" data-view="report">
+          <span class="nav-icon">📊</span> 本人専用レポート＆処方箋
+        </button>
+
+        <div class="nav-section-label">履歴・管理</div>
+        <button class="nav-item" data-view="history">
+          <span class="nav-icon">🗂️</span> 相談・照合履歴
+        </button>
+        <button id="navAdminBtn" class="nav-item hidden" data-view="admin">
+          <span class="nav-icon">👑</span> 管理者承認・育成サマリー
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="user-chip">
+          <div>
+            <div id="sideUserName" class="user-chip-name">-</div>
+            <div id="sideUserRole" class="user-chip-role">-</div>
+          </div>
+          <span id="sideSyncBadge" style="font-size:11px;color:#F7DF8B;">●</span>
+        </div>
+        <div class="sidebar-footer-actions">
+          <button id="openSettingsBtn" class="btn-side">⚙️ 設定・API</button>
+          <button id="logoutBtn" class="btn-side">🚪 ログアウト</button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- モバイルヘッダー -->
+    <header class="mobile-header">
+      <div class="mobile-brand">
+        <img src="./icons/icon-192.png" alt="HIRO AI">
+        <span>HIRO <em>AI</em></span>
+      </div>
+      <div class="mobile-header-actions">
+        <button id="mobileAdminBtn" class="icon-btn hidden" data-view="admin">👑 管理</button>
+        <button id="mobileSettingsBtn" class="icon-btn">⚙️ 設定</button>
+        <button id="mobileLogoutBtn" class="icon-btn">🚪</button>
+      </div>
+    </header>
+
+    <!-- メインワークスペース -->
+    <main class="main-content">
+
+      <!-- ================================================================
+           VIEW 1: 第一軸 - 現場マルチモーダルAI相談
+           ================================================================ -->
+      <section id="view-field" class="view-section">
+        <div class="page-header">
+          <div>
+            <h2 class="page-title">🏗️ 現場状況対応AI（マルチモーダル）</h2>
+            <p class="page-desc">テキスト・音声入力・現場写真・図面・Excel/PDF/Word/PowerPointを読み込み、中井OS基準で構造解析・即断サポートします。</p>
+          </div>
+          <button id="fieldResetBtn" class="btn btn-outline btn-sm">🧹 入力クリア</button>
+        </div>
+
+        <div class="card">
+          <div class="card-title">🎯 発注者・現場モード切替</div>
+          <div id="fieldPresetBar" class="preset-bar"></div>
+
+          <div class="form-group">
+            <label for="fieldQuestion">質問・現場状況・確認したいポイント（音声入力対応）</label>
+            <textarea id="fieldQuestion" class="form-control" rows="4" placeholder="例：添付した足場出入口の養生写真と計画図を見て、URの安全基準上リスクや是正が必要な箇所がないかチェックして。"></textarea>
+          </div>
+
+          <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px;">
+            <button id="fieldVoiceBtn" type="button" class="btn btn-outline btn-sm voice-btn">🎙️ 音声で入力する</button>
+            <span id="fieldVoiceStatus" style="font-size:12px;color:var(--text-muted);align-self:center;"></span>
+          </div>
+
+          <div id="fieldDropZone" class="upload-zone">
+            <div style="font-size:13.5px;font-weight:700;color:var(--navy-900);">📎 現場写真・図面・書類を添付（複数可・AIが中身を読み込んで理解）</div>
+            <div style="font-size:12px;color:var(--text-muted);margin-top:3px;">対応形式：写真/画像（JPG/PNG/WebP）・PDF・Excel（.xlsx/.xls）・Word（.docx/.doc）・PowerPoint（.pptx/.ppt）・CSV/TXT</div>
+            <div class="upload-actions">
+              <label class="btn btn-outline btn-sm" style="cursor:pointer;">
+                📷 カメラ撮影
+                <input id="fieldCameraInput" type="file" accept="image/*" capture="environment" class="hidden">
+              </label>
+              <label class="btn btn-primary btn-sm" style="cursor:pointer;">
+                📁 ファイル・図面・写真を選択
+                <input id="fieldFileInput" type="file" multiple accept="image/*,.pdf,.xlsx,.xlsm,.xls,.docx,.doc,.pptx,.ppt,.csv,.txt" class="hidden">
+              </label>
+            </div>
+            <div id="fieldFileList" class="file-chip-list"></div>
+          </div>
+
+          <div style="margin-top:16px;display:flex;gap:10px;flex-wrap:wrap;">
+            <button id="fieldSubmitBtn" class="btn btn-gold" style="flex:1;min-width:220px;">✨ AIで解析・回答を生成する</button>
+          </div>
+        </div>
+
+        <div id="fieldResultArea" class="hidden">
+          <div class="ai-response-box">
+            <div class="ai-response-meta">
+              <span id="fieldResultBadge" style="font-weight:800;color:var(--navy-900);"></span>
+              <div style="display:flex;gap:6px;">
+                <button id="fieldCopyBtn" class="btn btn-outline btn-sm">📋 コピー</button>
+                <button onclick="window.print()" class="btn btn-outline btn-sm no-print">🖨️ 印刷/PDF</button>
+              </div>
+            </div>
+            <div id="fieldResultBody" class="markdown-body"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================================================================
+           VIEW 2: 第一軸 - 訂正指示書 vs 修正後ファイル 自動比較照合
+           ================================================================ -->
+      <section id="view-compare" class="view-section hidden">
+        <div class="page-header">
+          <div>
+            <h2 class="page-title">📑 訂正指示書 vs 修正ファイル 自動比較照合</h2>
+            <p class="page-desc">役所・発注者からの訂正指示ファイルと修正後の提出ファイルを突き合わせ、反映漏れ・連動修正ミスを自動チェックします。</p>
+          </div>
+          <button id="compareResetBtn" class="btn btn-outline btn-sm">🧹 両スロットをクリア</button>
+        </div>
+
+        <div class="card">
+          <div class="card-title">🎯 発注者基準の選択</div>
+          <div id="comparePresetBar" class="preset-bar"></div>
+
+          <div class="compare-grid">
+            <!-- 左：訂正指示ファイル -->
+            <div class="compare-slot slot-inst">
+              <span class="slot-badge">① 指示元ファイル（役所・発注者からの訂正指示）</span>
+              <p style="font-size:12px;color:var(--text-sub);margin:0 0 10px;">赤字PDF・指摘一覧Excel・訂正指示Word・PowerPoint・指摘メモ写真など（複数添付可）</p>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <label class="btn btn-outline btn-sm" style="cursor:pointer;">
+                  📷 写真撮影
+                  <input id="instCameraInput" type="file" accept="image/*" capture="environment" class="hidden">
+                </label>
+                <label class="btn btn-primary btn-sm" style="cursor:pointer;">
+                  📁 指示ファイルを選択
+                  <input id="instFileInput" type="file" multiple accept="image/*,.pdf,.xlsx,.xlsm,.xls,.docx,.doc,.pptx,.ppt,.csv,.txt" class="hidden">
+                </label>
+              </div>
+              <div id="instFileList" class="file-chip-list"></div>
+            </div>
+
+            <!-- 右：修正後ファイル -->
+            <div class="compare-slot slot-rev">
+              <span class="slot-badge">② 修正後ファイル（提出予定の成果物）</span>
+              <p style="font-size:12px;color:var(--text-sub);margin:0 0 10px;">修正済みExcel・PDF・Word・PowerPoint・差し替え写真など（複数添付可）</p>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <label class="btn btn-outline btn-sm" style="cursor:pointer;">
+                  📷 写真撮影
+                  <input id="revCameraInput" type="file" accept="image/*" capture="environment" class="hidden">
+                </label>
+                <label class="btn btn-success btn-sm" style="cursor:pointer;">
+                  📁 修正後ファイルを選択
+                  <input id="revFileInput" type="file" multiple accept="image/*,.pdf,.xlsx,.xlsm,.xls,.docx,.doc,.pptx,.ppt,.csv,.txt" class="hidden">
+                </label>
+              </div>
+              <div id="revFileList" class="file-chip-list"></div>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label for="compareNote">補足メモ・特に重点チェックしたい箇所（任意・音声入力可）</label>
+            <div style="display:flex;gap:8px;">
+              <input id="compareNote" class="form-control" type="text" placeholder="例：特に3ページ目の数量変更と、表紙の提出日付が修正されているか重点確認して">
+              <button id="compareVoiceBtn" type="button" class="btn btn-outline btn-sm voice-btn">🎙️</button>
+            </div>
+          </div>
+
+          <button id="compareSubmitBtn" class="btn btn-gold btn-block">🔍 訂正指示と修正ファイルを自動比較・漏れチェック実行</button>
+        </div>
+
+        <div id="compareResultArea" class="hidden">
+          <div class="ai-response-box">
+            <div class="ai-response-meta">
+              <span id="compareResultBadge" style="font-weight:800;color:var(--navy-900);"></span>
+              <div style="display:flex;gap:6px;">
+                <button id="compareCopyBtn" class="btn btn-outline btn-sm">📋 コピー</button>
+                <button onclick="window.print()" class="btn btn-outline btn-sm no-print">🖨️ 印刷/PDF</button>
+              </div>
+            </div>
+            <div id="compareResultBody" class="markdown-body"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================================================================
+           VIEW 3: 第二軸 - STEP 1 基本設定24項目 & STEP 2 深層60問
+           ================================================================ -->
+      <section id="view-profile" class="view-section hidden">
+        <div class="page-header">
+          <div>
+            <h2 class="page-title">🧭 自己分析プロファイリング（中井OS準拠）</h2>
+            <p class="page-desc">STEP 1（基本設定24項目）と STEP 2（深層60問・5択）を完全分離して入力し、建前を剥がした現在地を可視化します。</p>
+          </div>
+        </div>
+
+        <!-- プライバシー完全保護宣言バナー（常時表示） -->
+        <div class="privacy-banner">
+          <div class="privacy-banner-icon">🔒</div>
+          <div>
+            <strong>【プライバシー完全保護・管理者および他ユーザーへの完全非共有】</strong>
+            <p>
+              基本設定（貯蓄額・車・住まい・買い物・食生活・体型・家族構成等）および60問の個別回答は、<strong>あなた専用の暗号化領域（本人キー）内部のみで処理</strong>されます。
+              <strong>管理者（中井代表・経営陣・上長）にも、他のユーザーにも一切共有・閲覧・公開されません。</strong>安心してありのままをご回答ください。
+            </p>
+          </div>
+        </div>
+
+        <div class="step-tabs">
+          <button class="step-tab active" data-profile-step="step1">
+            STEP 1：基本設定（全24項目）
+            <span id="step1ProgressLabel" class="step-sub">未入力</span>
+          </button>
+          <button class="step-tab" data-profile-step="step2">
+            STEP 2：深層アンケート（全60問）
+            <span id="step2ProgressLabel" class="step-sub">0 / 60 問</span>
+          </button>
+          <button class="step-tab" data-profile-step="goReport">
+            STEP 3・4：診断結果＆処方箋
+            <span class="step-sub">本人専用レポート</span>
+          </button>
+        </div>
+
+        <!-- STEP 1 コンテナ -->
+        <div id="profileStep1Wrap">
+          <div id="step1Container"></div>
+          <div class="card" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+            <span style="font-size:12.5px;color:var(--text-sub);">※基本設定は暗号化保存され、どのデバイスからログインしても自動引き継ぎされます。</span>
+            <div style="display:flex;gap:8px;">
+              <button id="saveStep1Btn" class="btn btn-outline">💾 暗号化保存</button>
+              <button id="nextToStep2Btn" class="btn btn-gold">保存して STEP 2（60問）へ進む →</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- STEP 2 コンテナ（60問・軸見出し＆逆転タグ一切非表示） -->
+        <div id="profileStep2Wrap" class="hidden">
+          <div class="card">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+              <div>
+                <strong style="font-size:15px;color:var(--navy-900);">深層アンケート（全60問・5段階選択）</strong>
+                <div style="font-size:12px;color:var(--text-sub);">深く考えすぎず、直感で「普段の自分のリアルな行動」に最も近い番号を選んでください。</div>
+              </div>
+              <div id="step2CountBadge" style="font-size:14px;font-weight:800;color:var(--navy-900);">0 / 60 問完了</div>
+            </div>
+            <div class="progress-wrap"><div id="step2ProgressBar" class="progress-bar"></div></div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between;">
+              <div id="step2PageTabs" style="display:flex;gap:6px;flex-wrap:wrap;"></div>
+              <button id="saveStep2DraftBtn" class="btn btn-outline btn-sm">💾 途中保存</button>
+            </div>
+          </div>
+
+          <div id="step2QuestionsContainer"></div>
+
+          <div class="card" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+            <button id="step2PrevPageBtn" class="btn btn-outline">← 前の10問</button>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button id="step2NextPageBtn" class="btn btn-primary">次の10問 →</button>
+              <button id="evaluateProfileBtn" class="btn btn-gold">✨ 60問を集計して本人専用レポートを作成する</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================================================================
+           VIEW 4: 第二軸 - STEP 3・4 本人専用フルレポート＆処方箋
+           ================================================================ -->
+      <section id="view-report" class="view-section hidden">
+        <div class="page-header">
+          <div>
+            <h2 class="page-title">📊 本人専用フルレポート ＆ 中井式OS行動処方箋</h2>
+            <p class="page-desc">あなたの現在地・6軸バランス・建前矛盾検知・なりたい理想像への最短処方箋（※この全画面はあなた専用・完全非公開です）</p>
+          </div>
+          <div style="display:flex;gap:8px;" class="no-print">
+            <button id="reEditProfileBtn" class="btn btn-outline btn-sm">✏️ 回答を見直す</button>
+            <button onclick="window.print()" class="btn btn-primary btn-sm">🖨️ レポート印刷/PDF</button>
+          </div>
+        </div>
+
+        <div id="reportEmptyState" class="card" style="text-align:center;padding:36px 20px;">
+          <div style="font-size:38px;margin-bottom:8px;">🧭</div>
+          <h3 style="margin:0 0 8px;color:var(--navy-900);">まだ診断結果が作成されていません</h3>
+          <p style="font-size:13px;color:var(--text-sub);margin:0 0 16px;">STEP 1（基本設定24項目）と STEP 2（深層60問）を入力すると、高精度プロファイリングレポートが生成されます。</p>
+          <button id="goStartProfileBtn" class="btn btn-gold">基本設定・60問アンケートを始める →</button>
+        </div>
+
+        <div id="reportContentWrap" class="hidden">
+          <!-- アーキタイプヒーロー -->
+          <div class="report-hero">
+            <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:10px;">
+              <div>
+                <span id="repArchCode" class="arch-badge">TYPE-00</span>
+                <span id="repSubBadge" class="arch-badge hidden" style="background:rgba(255,255,255,0.2);color:#FFF;margin-left:6px;"></span>
+                <h3 id="repArchName" class="arch-name">-</h3>
+              </div>
+              <div style="text-align:right;">
+                <div style="font-size:11.5px;color:#C7D4E8;">総合バランススコア</div>
+                <div id="repTotalScore" style="font-size:28px;font-weight:800;color:var(--gold-300);">0 / 300</div>
+              </div>
+            </div>
+            <p id="repArchCore" style="margin:8px 0 0;font-size:14px;color:#E6EEF9;"></p>
+          </div>
+
+          <!-- 6軸レーダー＆バー -->
+          <div class="report-grid">
+            <div class="card radar-box">
+              <div class="card-title" style="width:100%;">🕸️ 6軸思考・行動バランス</div>
+              <canvas id="radarCanvas" width="320" height="320" style="max-width:100%;height:auto;"></canvas>
+              <div style="font-size:11.5px;color:var(--text-muted);margin-top:6px;">高（H）38〜50点 ／ 中（M）28〜37点 ／ 低（L）10〜27点</div>
+            </div>
+
+            <div class="card">
+              <div class="card-title">📈 各軸スコア詳細（各50点満点）</div>
+              <div id="repAxisBars"></div>
+            </div>
+          </div>
+
+          <!-- 建前・矛盾検知フィルター（本人完全限定） -->
+          <div class="card">
+            <div class="card-title">🔍 建前・矛盾検知フィルター（基本設定×60問クロス照合・本人限定表示）</div>
+            <p style="font-size:12px;color:var(--text-muted);margin:-6px 0 12px;">※この分析結果は本人画面のみに表示され、管理者・他ユーザーには一切通知・共有されません。</p>
+            <div id="repContradictions"></div>
+            <div id="repPrivateInsights" style="margin-top:12px;"></div>
+          </div>
+
+          <!-- 武器・ボトルネック -->
+          <div class="card">
+            <div class="card-title">⚔️ 現在の武器 ＆ 今一番認識すべき「不足」</div>
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px;">
+              <div style="background:#F4F8FD;padding:14px;border-radius:10px;border-left:4px solid var(--navy-800);">
+                <strong style="color:var(--navy-900);display:block;margin-bottom:4px;">🏆 突出した業務上の強み・適性ポジション</strong>
+                <div id="repStrengths" style="font-size:13px;margin-bottom:6px;"></div>
+                <div id="repRecRole" style="font-size:12.5px;color:var(--text-sub);font-weight:700;"></div>
+              </div>
+              <div style="background:#FFF8ED;padding:14px;border-radius:10px;border-left:4px solid var(--gold-500);">
+                <strong style="color:var(--warn);display:block;margin-bottom:4px;">⚠️ 認識すべき不足（ボトルネック）</strong>
+                <div id="repBottleneck" style="font-size:13px;"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- STEP 4: なりたい理想像（5択）＆ 中井式OS処方箋 -->
+          <div class="card">
+            <div class="card-title">🎯 「なりたい理想像（5択）」別・中井式OS 行動処方箋</div>
+            <p style="font-size:12.5px;color:var(--text-sub);margin:-6px 0 12px;">あなたが目指したい理想像を1つ選ぶと、現在地とのギャップを埋める最短処方箋が生成されます。</p>
+            <div id="idealGoalGrid" class="goal-grid"></div>
+            <div id="prescriptionArea" class="prescription-cols"></div>
+            <div style="margin-top:14px;display:flex;gap:10px;flex-wrap:wrap;" class="no-print">
+              <button id="askCoachAiBtn" class="btn btn-primary">🤖 この診断結果を踏まえて中井OSコーチングAIに深掘り相談する</button>
+            </div>
+            <div id="coachAiOutput" class="hidden" style="margin-top:14px;"></div>
+          </div>
+
+          <!-- 管理者共有設定（本人の明示的同意制・個人情報物理除外プレビュー付き） -->
+          <div class="card no-print" style="border:1.5px solid var(--navy-700);">
+            <div class="card-title">🛡️ 管理者への「育成サマリー」共有設定（任意・個人情報完全マスキング）</div>
+            <p style="font-size:12.5px;color:var(--text-sub);margin:0 0 10px;">
+              デフォルトでは<strong>完全非共有（OFF）</strong>です。ONにして送信した場合でも、<strong>貯蓄・車・住まい・買い物・食生活・体型・家族構成・生年月日・60問の個別回答・建前矛盾アラートは物理的に完全除外</strong>され、以下の4項目のみ共有されます。
+            </p>
+            <pre id="maskedPayloadPreview" style="background:#F4F6FA;padding:12px;border-radius:8px;font-size:11.5px;overflow-x:auto;border:1px solid var(--border);margin:0 0 12px;"></pre>
+            <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
+              <button id="shareSummaryBtn" class="btn btn-outline">📤 マスキング済の育成サマリーのみ管理者に共有する</button>
+              <button id="revokeSummaryBtn" class="btn btn-danger btn-sm hidden">🚫 管理者共有を取り消す（削除）</button>
+              <span id="shareSummaryStatus" style="font-size:12.5px;font-weight:700;color:var(--text-sub);"></span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================================================================
+           VIEW 5: 相談・照合履歴
+           ================================================================ -->
+      <section id="view-history" class="view-section hidden">
+        <div class="page-header">
+          <div>
+            <h2 class="page-title">🗂️ 現場AI相談・ファイル照合履歴</h2>
+            <p class="page-desc">あなたの暗号化領域に保存された過去の相談・訂正照合レポートをいつでも見返せます。</p>
+          </div>
+          <button id="clearHistoryBtn" class="btn btn-outline btn-sm">🗑️ 履歴を全消去</button>
+        </div>
+        <div id="historyList"></div>
+      </section>
+
+      <!-- ================================================================
+           VIEW 6: 管理者（中井さん）専用コンソール
+           ================================================================ -->
+      <section id="view-admin" class="view-section hidden">
+        <div class="page-header">
+          <div>
+            <h2 class="page-title">👑 管理者コンソール（承認ゲート ＆ 育成サマリー）</h2>
+            <p class="page-desc">利用申請の承認・停止・仮パスワード発行、および本人が同意した抽象化育成サマリーのみを確認できます。</p>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button id="adminReloadBtn" class="btn btn-primary btn-sm">🔄 最新データを再読込</button>
+            <button id="copyAppUrlBtn" class="btn btn-gold btn-sm">🔗 共有URLをコピー</button>
+          </div>
+        </div>
+
+        <div class="privacy-banner">
+          <div class="privacy-banner-icon">🛡️</div>
+          <div>
+            <strong>Zero-Admin-Access プライバシー保護監査ステータス：正常稼働中</strong>
+            <p>
+              各ユーザーの STEP 1（貯蓄・車・住まい・買い物・食生活・体型・家族構成等）および Q1〜Q60 個別回答は本人パスワード由来の AES-256-GCM 鍵で暗号化隔離されており、管理者画面からは構造上一切閲覧・復号できません。
+            </p>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">📋 利用申請・登録ユーザー一覧（承認ゲート管理）</div>
+          <div id="adminUsersList"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">📊 共有同意済ユーザーの育成サマリー（個人情報完全マスキング済）</div>
+          <div id="adminSummariesList"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">⚙️ システム・クラウド同期・管理者PIN設定</div>
+          <div class="form-group">
+            <label for="adminFbUrl">Firebase Realtime Database URL（空欄でローカル動作）</label>
+            <input id="adminFbUrl" class="form-control" type="url" placeholder="https://hiroai-xxxxx-default-rtdb.firebaseio.com">
+          </div>
+          <div class="form-group">
+            <label for="adminNewPin">管理者PIN変更（4文字以上・変更時のみ入力）</label>
+            <input id="adminNewPin" class="form-control" type="password" placeholder="新しい管理者PIN">
+          </div>
+          <button id="saveAdminSysBtn" class="btn btn-primary">💾 システム設定を保存</button>
+        </div>
+      </section>
+    </main>
+
+    <!-- モバイル下部ナビゲーション -->
+    <nav class="mobile-bottom-nav">
+      <button class="m-nav-btn active" data-view="field"><span class="m-icon">🏗️</span>現場AI</button>
+      <button class="m-nav-btn" data-view="compare"><span class="m-icon">📑</span>比較照合</button>
+      <button class="m-nav-btn" data-view="profile"><span class="m-icon">🧭</span>自己分析</button>
+      <button class="m-nav-btn" data-view="report"><span class="m-icon">📊</span>レポート</button>
+      <button class="m-nav-btn" data-view="history"><span class="m-icon">🗂️</span>履歴</button>
+    </nav>
+  </div>
+
+  <!-- ======================================================================
+       3. 設定・APIキー・セキュリティモーダル
+       ====================================================================== -->
+  <div id="settingsModal" class="modal-backdrop hidden">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h3>⚙️ アカウント・AI API・同期設定</h3>
+        <button id="closeSettingsBtn" class="icon-btn">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-group">
+          <label for="cfgGeminiKey">Gemini APIキー（現場写真・図面・PDF・Office高精度解析用）</label>
+          <input id="cfgGeminiKey" class="form-control" type="password" placeholder="AIzaSy...">
+          <div style="font-size:11.5px;color:var(--text-muted);margin-top:4px;">※あなたの暗号化設定領域に保存され、マルチモーダル解析と訂正照合に使用します。</div>
+        </div>
+        <div class="form-group">
+          <label for="cfgGeminiProxy">Cloudflare Worker プロキシURL（任意・APIキーを隠蔽運用する場合）</label>
+          <input id="cfgGeminiProxy" class="form-control" type="url" placeholder="https://hiroai-proxy.xxx.workers.dev">
+        </div>
+        <div class="form-group">
+          <label for="cfgGeminiModel">使用AIモデル</label>
+          <select id="cfgGeminiModel" class="form-control">
+            <option value="gemini-2.5-flash">gemini-2.5-flash（推奨・高速＆高精度マルチモーダル）</option>
+            <option value="gemini-2.5-pro">gemini-2.5-pro（超精密・複雑図面/大量照合向け）</option>
+            <option value="gemini-2.0-flash">gemini-2.0-flash（軽量・安定）</option>
+          </select>
+        </div>
+
+        <hr style="border:none;border-top:1px solid var(--border);margin:16px 0;">
+
+        <div id="accountSecuritySection">
+          <div class="form-group">
+            <label for="cfgOtpCode">ログイン時 本人確認コード（任意6桁・空欄でOFF）</label>
+            <input id="cfgOtpCode" class="form-control" type="text" inputmode="numeric" maxlength="6" placeholder="例：123456（設定するとログイン時に要求）">
+          </div>
+          <div class="form-group">
+            <label for="cfgNewPw">パスワード変更（6文字以上・変更時のみ入力）</label>
+            <input id="cfgNewPw" class="form-control" type="password" minlength="6" placeholder="新しいパスワード（暗号化データも自動で再暗号化されます）">
+          </div>
+        </div>
+
+        <hr style="border:none;border-top:1px solid var(--border);margin:16px 0;">
+
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button id="exportBackupBtn" type="button" class="btn btn-outline btn-sm">⬇️ 暗号化バックアップ保存</button>
+          <label class="btn btn-outline btn-sm" style="cursor:pointer;">
+            ⬆️ バックアップ復元
+            <input id="importBackupInput" type="file" accept=".json" class="hidden">
+          </label>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button id="cancelSettingsBtn" class="btn btn-outline">閉じる</button>
+        <button id="saveSettingsBtn" class="btn btn-gold">💾 設定を保存する</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <!-- Scripts (Single-purpose standalone modules) -->
+  <script src="./firebase-config.js"></script>
+  <script src="./crypto-privacy.js"></script>
+  <script src="./file-parser.js"></script>
+  <script src="./profile-engine.js"></script>
+  <script src="./field-ai.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>

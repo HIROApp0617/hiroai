@@ -1,0 +1,32 @@
+{
+  "name": "HIRO AI | 現場状況対応AI & 自己分析コーチング",
+  "short_name": "HIRO AI",
+  "description": "HIROシリーズ統括AIプラットフォーム（第一軸：マルチモーダル現場AI・訂正指示照合／第二軸：中井OS準拠 自己分析プロファイリング＆コーチング）",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0A1628",
+  "theme_color": "#0A1628",
+  "lang": "ja",
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icons/icon-1024.png",
+      "sizes": "1024x1024",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}
