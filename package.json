@@ -1,6 +1,6 @@
 {
   "name": "hiro-ai",
-  "version": "4.1.0",
+  "version": "4.2.0",
   "description": "HIRO AI v4.0 - 現場実行部隊AI × 信用度検証7ゲート × 失敗挽回型 × 中井OS自己分析コーチング（PWA & Capacitor Native Ready）",
   "private": true,
   "scripts": {

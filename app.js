@@ -310,7 +310,150 @@
     state.vault = createEmptyVault();
   }
 
-  function enterApp(session) {
+  // =========================================================================
+  // Persistent Auto-Login Session Layer (Device-Encrypted Local Storage)
+  // =========================================================================
+  const SESSION_ENC_KEY = LS_PREFIX + 'SESSION_ENC';
+  const DEVICE_SECRET_KEY = LS_PREFIX + 'DEVICE_SECRET';
+  const LAST_VIEW_KEY = LS_PREFIX + 'LAST_VIEW';
+
+  function getOrCreateDeviceSecret() {
+    try {
+      let secret = localStorage.getItem(DEVICE_SECRET_KEY);
+      if (!secret) {
+        const bytes = new Uint8Array(32);
+        if (window.crypto && window.crypto.getRandomValues) {
+          window.crypto.getRandomValues(bytes);
+        } else {
+          for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+        }
+        secret = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+        localStorage.setItem(DEVICE_SECRET_KEY, secret);
+      }
+      return secret;
+    } catch (_) {
+      return 'HIRO_LOCAL_DEVICE_FALLBACK';
+    }
+  }
+
+  async function persistSession(session) {
+    if (!session) return;
+    try {
+      const secret = getOrCreateDeviceSecret();
+      const envelope = await Privacy.encryptPrivateVault({
+        loginId: session.loginId,
+        name: session.name,
+        company: session.company || '',
+        isAdmin: !!session.isAdmin,
+        passphrase: session.passphrase,
+        savedAt: new Date().toISOString()
+      }, secret);
+      localStorage.setItem(SESSION_ENC_KEY, JSON.stringify(envelope));
+    } catch (e) {
+      console.warn('Session persist skipped:', e);
+    }
+  }
+
+  function clearPersistedSession() {
+    try {
+      localStorage.removeItem(SESSION_ENC_KEY);
+      localStorage.removeItem(LAST_VIEW_KEY);
+    } catch (_) {}
+  }
+
+  async function tryAutoLogin() {
+    let raw = null;
+    try { raw = localStorage.getItem(SESSION_ENC_KEY); } catch (_) {}
+    if (!raw) return false;
+
+    const statusEl = document.getElementById('authSyncStatus');
+    const prevStatus = statusEl ? statusEl.textContent : '';
+    if (statusEl) statusEl.textContent = '🔄 前回のログイン状態を復元中...';
+
+    try {
+      const envelope = JSON.parse(raw);
+      const secret = getOrCreateDeviceSecret();
+      const saved = await Privacy.decryptPrivateVault(envelope, secret);
+      if (!saved || !saved.loginId || !saved.passphrase) {
+        clearPersistedSession();
+        if (statusEl) statusEl.textContent = prevStatus;
+        return false;
+      }
+
+      if (saved.isAdmin) {
+        // Re-verify Admin PIN in case it was changed from another device
+        const pin = String(saved.passphrase).replace(/^ADMIN_VAULT_/, '');
+        const sys = getSysSettings();
+        const remoteSettings = await dbGet('settings/adminPinHash');
+        const storedHash = (remoteSettings && remoteSettings.data) || sys.adminPinHash;
+        let valid = false;
+        if (storedHash) {
+          const h = await Privacy.hashSecret(pin, 'HIRO_ADMIN_PIN');
+          valid = (h === storedHash);
+        } else {
+          valid = (pin === sys.defaultAdminPin || pin === '0617');
+        }
+        if (!valid) {
+          clearPersistedSession();
+          if (statusEl) statusEl.textContent = prevStatus;
+          showToast('管理者PINが変更されたため、再度ログインしてください', 3500);
+          return false;
+        }
+        state.session = {
+          loginId: 'nakai_admin',
+          name: saved.name || CFG.adminDisplayName || '中井 裕士（管理者）',
+          company: saved.company || CFG.brandOwner || '株式会社HIROes',
+          isAdmin: true,
+          passphrase: saved.passphrase,
+          remembered: true
+        };
+      } else {
+        // Re-verify user approval status & password hash
+        const { data: user } = await dbGet(`users/${saved.loginId}`);
+        if (!user || user.status !== 'approved') {
+          clearPersistedSession();
+          if (statusEl) statusEl.textContent = prevStatus;
+          if (user && user.status === 'suspended') {
+            showToast('このアカウントは現在利用停止中です', 3500);
+          }
+          return false;
+        }
+        const pwHash = await Privacy.hashSecret(saved.passphrase, `USER_${saved.loginId}`);
+        if (pwHash !== user.pwHash) {
+          clearPersistedSession();
+          if (statusEl) statusEl.textContent = prevStatus;
+          showToast('パスワードが変更されたため、再度ログインしてください', 3500);
+          return false;
+        }
+        state.session = {
+          loginId: saved.loginId,
+          name: user.name || saved.name,
+          company: user.company || saved.company || '',
+          isAdmin: false,
+          passphrase: saved.passphrase,
+          remembered: true
+        };
+      }
+
+      await loadCurrentVault();
+      let lastView = 'field';
+      try {
+        const v = localStorage.getItem(LAST_VIEW_KEY);
+        if (v && document.getElementById(`view-${v}`) && (v !== 'admin' || state.session.isAdmin)) {
+          lastView = v;
+        }
+      } catch (_) {}
+      enterApp(state.session, lastView);
+      return true;
+    } catch (e) {
+      console.warn('Auto-login skipped:', e);
+      clearPersistedSession();
+      if (statusEl) statusEl.textContent = prevStatus;
+      return false;
+    }
+  }
+
+  function enterApp(session, initialView = 'field') {
     state.session = session;
     document.getElementById('authScreen').classList.add('hidden');
     document.getElementById('appShell').classList.remove('hidden');
@@ -345,11 +488,12 @@
         }
       });
     }
-    switchView('field');
+    switchView(initialView || 'field');
     if (session.isAdmin) loadAdminPanel();
   }
 
   function logout() {
+    clearPersistedSession();
     state.session = null;
     state.vault = createEmptyVault();
     state.fieldFiles = [];
@@ -466,13 +610,20 @@
       }
     }
 
+    const rememberUser = !!(document.getElementById('loginRemember') && document.getElementById('loginRemember').checked);
     state.session = {
       loginId,
       name: user.name,
       company: user.company,
       isAdmin: false,
-      passphrase: pw
+      passphrase: pw,
+      remembered: rememberUser
     };
+    if (rememberUser) {
+      await persistSession(state.session);
+    } else {
+      clearPersistedSession();
+    }
     await loadCurrentVault();
     enterApp(state.session);
     showToast(`ようこそ、${user.name} さん（暗号化データを同期しました）`);
@@ -502,13 +653,20 @@
       return;
     }
 
+    const rememberAdmin = !!(document.getElementById('adminRemember') && document.getElementById('adminRemember').checked);
     state.session = {
       loginId: 'nakai_admin',
       name: CFG.adminDisplayName || '中井 裕士（管理者）',
       company: CFG.brandOwner || '株式会社HIROes',
       isAdmin: true,
-      passphrase: `ADMIN_VAULT_${pin}`
+      passphrase: `ADMIN_VAULT_${pin}`,
+      remembered: rememberAdmin
     };
+    if (rememberAdmin) {
+      await persistSession(state.session);
+    } else {
+      clearPersistedSession();
+    }
     await loadCurrentVault();
     enterApp(state.session);
     showToast('👑 管理者モードでログインしました');
@@ -520,6 +678,9 @@
   function switchView(viewName) {
     if (viewName === 'admin' && (!state.session || !state.session.isAdmin)) return;
     state.activeView = viewName;
+    if (state.session && state.session.remembered) {
+      try { localStorage.setItem(LAST_VIEW_KEY, viewName); } catch (_) {}
+    }
 
     document.querySelectorAll('.view-section').forEach((sec) => {
       sec.classList.toggle('hidden', sec.id !== `view-${viewName}`);
@@ -1541,6 +1702,11 @@
       const pinHash = await Privacy.hashSecret(newPin, 'HIRO_ADMIN_PIN');
       patch.adminPinHash = pinHash;
       await dbPut('settings/adminPinHash', pinHash);
+      if (state.session && state.session.isAdmin) {
+        state.session.passphrase = `ADMIN_VAULT_${newPin}`;
+        await saveCurrentVault();
+        if (state.session.remembered) await persistSession(state.session);
+      }
       document.getElementById('adminNewPin').value = '';
     }
     saveSysSettings(patch);
@@ -1594,6 +1760,7 @@
           }
           userRec.pwHash = await Privacy.hashSecret(newPw, `USER_${state.session.loginId}`);
           state.session.passphrase = newPw; // Re-encrypt vault with new password
+          if (state.session.remembered) await persistSession(state.session);
           userChanged = true;
         }
         if (userChanged) await dbPut(`users/${state.session.loginId}`, userRec);
@@ -1695,9 +1862,20 @@
   // =========================================================================
   // Initialization
   // =========================================================================
+  ['loginRemember', 'adminRemember'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) {
+      el.addEventListener('change', () => {
+        const lbl = el.closest('.os-mini-check');
+        if (lbl) lbl.classList.toggle('checked', el.checked);
+      });
+    }
+  });
+
   renderPresetBar('fieldPresetBar', state.fieldPreset, (p) => { state.fieldPreset = p; });
   renderPresetBar('comparePresetBar', state.comparePreset, (p) => { state.comparePreset = p; });
   updateSyncBadge();
+  tryAutoLogin();
 
   // Register Service Worker (PWA)
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
