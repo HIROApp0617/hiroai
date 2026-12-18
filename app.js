@@ -14,6 +14,7 @@
   const Parser = window.HiroFileParser;
   const Profile = window.HiroProfileEngine;
   const FieldAI = window.HiroFieldAI;
+  const CommanderOS = window.HiroCommanderOS;
 
   const LS_PREFIX = 'HIRO_AI_V1_';
 
@@ -47,7 +48,8 @@
         apiKey: CFG.geminiApiKey || '',
         proxyUrl: CFG.geminiProxyUrl || '',
         model: CFG.geminiModel || 'gemini-2.5-flash'
-      }
+      },
+      commander: CommanderOS ? CommanderOS.createDefaultCommanderData() : { assets: [], recoveries: [], gateHistory: [], onboardChecks: Array(9).fill(false) }
     };
   }
 
@@ -297,6 +299,7 @@
       try {
         const decrypted = await Privacy.decryptPrivateVault(data, state.session.passphrase);
         state.vault = { ...createEmptyVault(), ...decrypted };
+        if (CommanderOS) CommanderOS.ensureCommanderData(state.vault);
         state.selectedGoalId = state.vault.selectedGoalId || 'leader';
         return;
       } catch (e) {
@@ -326,6 +329,22 @@
     renderStep2Page();
     renderReport();
     renderHistory();
+    if (CommanderOS) {
+      CommanderOS.init({
+        getVault: () => state.vault,
+        saveVault: saveCurrentVault,
+        showToast,
+        switchView,
+        getSession: () => state.session,
+        loadToFieldAI: (promptText, toastMsg) => {
+          const qEl = document.getElementById('fieldQuestion');
+          if (qEl) qEl.value = promptText;
+          switchView('field');
+          if (toastMsg) showToast(toastMsg, 3000);
+          if (qEl) qEl.focus();
+        }
+      });
+    }
     switchView('field');
     if (session.isAdmin) loadAdminPanel();
   }
@@ -511,6 +530,7 @@
 
     if (viewName === 'report') renderReport();
     if (viewName === 'history') renderHistory();
+    if ((viewName === 'verify' || viewName === 'guide') && CommanderOS) CommanderOS.renderAll();
     if (viewName === 'admin') loadAdminPanel();
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
@@ -674,7 +694,8 @@
         clientPresetId: state.fieldPreset,
         files: state.fieldFiles,
         apiConfig: state.vault.apiConfig,
-        history: recentFieldHistory
+        history: recentFieldHistory,
+        constraints: getFieldConstraints()
       });
       state.lastFieldResult = res.answer;
       document.getElementById('fieldResultBadge').textContent = res.mode === 'gemini-live'
@@ -699,7 +720,7 @@
       showToast(e.message, 4000);
     } finally {
       btn.disabled = false;
-      btn.textContent = '✨ AIで解析・回答を生成する';
+      btn.textContent = '✨ 実行部隊（AI）で解析・回答を生成する';
     }
   });
 
@@ -731,7 +752,8 @@
         revisedFiles: state.revFiles,
         note,
         clientPresetId: state.comparePreset,
-        apiConfig: state.vault.apiConfig
+        apiConfig: state.vault.apiConfig,
+        constraints: getFieldConstraints()
       });
       state.lastCompareResult = res.answer;
       document.getElementById('compareResultBadge').textContent = res.mode === 'gemini-live'
@@ -1601,17 +1623,74 @@
       const json = JSON.parse(await file.text());
       const decrypted = await Privacy.decryptPrivateVault(json.encryptedVault, state.session.passphrase);
       state.vault = { ...createEmptyVault(), ...decrypted };
+        if (CommanderOS) CommanderOS.ensureCommanderData(state.vault);
       await saveCurrentVault();
       renderStep1Form();
       renderStep2Page();
       renderReport();
       renderHistory();
+      if (CommanderOS) CommanderOS.renderAll();
       showToast('⬆️ 暗号化バックアップを復元しました');
     } catch (err) {
       showToast('復元に失敗しました（同じパスワードで暗号化されたバックアップを選択してください）', 4000);
     }
     e.target.value = '';
   });
+
+  // =========================================================================
+  // v4.0 Nakai OS Constraints & Wall-Bouncing Follow-Up Controls
+  // =========================================================================
+  function getFieldConstraints() {
+    const chk = (id) => {
+      const el = document.getElementById(id);
+      return el ? !!el.checked : true;
+    };
+    return {
+      noGuess: chk('osNoGuess'),
+      citePage: chk('osCitePage'),
+      askBack: chk('osAskBack'),
+      unitStrict: chk('osUnitStrict')
+    };
+  }
+
+  ['osNoGuess', 'osCitePage', 'osAskBack', 'osUnitStrict'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) {
+      el.addEventListener('change', () => {
+        const lbl = el.closest('.os-mini-check');
+        if (lbl) lbl.classList.toggle('checked', el.checked);
+      });
+    }
+  });
+
+  document.querySelectorAll('.os-followup-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const key = btn.dataset.followup;
+      const tpl = FieldAI.FOLLOWUP_TEMPLATES && FieldAI.FOLLOWUP_TEMPLATES[key];
+      if (!tpl) return;
+      const qEl = document.getElementById('fieldQuestion');
+      if (qEl) {
+        qEl.value = tpl.prompt;
+        qEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        qEl.focus();
+      }
+      showToast(`🔄 壁打ち追撃「${tpl.label}」をセットしました！そのまま再実行できます`, 3000);
+    });
+  });
+
+  const fieldSendVerifyBtn = document.getElementById('fieldSendVerifyBtn');
+  if (fieldSendVerifyBtn) {
+    fieldSendVerifyBtn.addEventListener('click', () => {
+      const docEl = document.getElementById('osGateDocName');
+      const qVal = (document.getElementById('fieldQuestion') || {}).value || '';
+      if (docEl && !docEl.value.trim() && qVal.trim()) {
+        docEl.value = qVal.trim().slice(0, 42);
+      }
+      switchView('verify');
+      if (CommanderOS) CommanderOS.switchSubtab('#view-verify', 'trust');
+      showToast('🛡️ 信用度ランク＆7ゲート最終点検画面へ移動しました');
+    });
+  }
 
   // =========================================================================
   // Initialization

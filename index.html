@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="HIRO AI">
-  <title>HIRO AI | 現場状況対応AI &amp; 自己分析コーチング</title>
+  <title>HIRO AI v4.0 | 現場実行部隊AI × 検証7ゲート × 自己分析OS</title>
   <link rel="manifest" href="./manifest.json">
   <link rel="icon" href="./icons/favicon.ico" sizes="any">
   <link rel="icon" type="image/png" href="./icons/icon-192.png" sizes="192x192">
@@ -132,6 +132,14 @@
           <span class="nav-icon">📊</span> 本人専用レポート＆処方箋
         </button>
 
+        <div class="nav-section-label">第三軸：指揮官検証・導入</div>
+        <button class="nav-item" data-view="verify">
+          <span class="nav-icon">🛡️</span> 信用度判定・7ゲート・挽回型
+        </button>
+        <button class="nav-item" data-view="guide">
+          <span class="nav-icon">📘</span> 導入3週間・ROI・中井OSガイド
+        </button>
+
         <div class="nav-section-label">履歴・管理</div>
         <button class="nav-item" data-view="history">
           <span class="nav-icon">🗂️</span> 相談・照合履歴
@@ -164,6 +172,7 @@
       </div>
       <div class="mobile-header-actions">
         <button id="mobileAdminBtn" class="icon-btn hidden" data-view="admin">👑 管理</button>
+        <button id="mobileHistoryBtn" class="icon-btn" data-view="history">🗂️ 履歴</button>
         <button id="mobileSettingsBtn" class="icon-btn">⚙️ 設定</button>
         <button id="mobileLogoutBtn" class="icon-btn">🚪</button>
       </div>
@@ -214,8 +223,21 @@
             <div id="fieldFileList" class="file-chip-list"></div>
           </div>
 
-          <div style="margin-top:16px;display:flex;gap:10px;flex-wrap:wrap;">
-            <button id="fieldSubmitBtn" class="btn btn-gold" style="flex:1;min-width:220px;">✨ AIで解析・回答を生成する</button>
+          <div class="os-constraint-box">
+            <div class="os-constraint-head">
+              <span>🧭 中井OS 必須制約スイッチ（AI＝実行部隊／人間＝指揮官）</span>
+              <span class="os-pill os-pill-gold">推測・丸投げ防止</span>
+            </div>
+            <div class="os-switch-grid">
+              <label class="os-mini-check checked"><input type="checkbox" id="osNoGuess" checked><span>資料外の推測・捏造を禁止</span></label>
+              <label class="os-mini-check checked"><input type="checkbox" id="osCitePage" checked><span>頁・図番・条文の根拠明記</span></label>
+              <label class="os-mini-check checked"><input type="checkbox" id="osAskBack" checked><span>AIから逆質問3点を強制</span></label>
+              <label class="os-mini-check checked"><input type="checkbox" id="osUnitStrict" checked><span>単位・税込/別途境界を厳格化</span></label>
+            </div>
+          </div>
+
+          <div style="margin-top:14px;display:flex;gap:10px;flex-wrap:wrap;">
+            <button id="fieldSubmitBtn" class="btn btn-gold" style="flex:1;min-width:220px;">✨ 実行部隊（AI）で解析・回答を生成する</button>
           </div>
         </div>
 
@@ -229,6 +251,16 @@
               </div>
             </div>
             <div id="fieldResultBody" class="markdown-body"></div>
+            <div class="os-followup-bar no-print">
+              <div class="os-followup-title">🔄 1回で終わらせない「第2手・壁打ち追撃」（タップで入力欄へセット／即再実行）</div>
+              <div class="os-followup-btns">
+                <button type="button" class="btn btn-outline btn-sm os-followup-btn" data-followup="evidence">🔍 根拠・出典を問い詰める</button>
+                <button type="button" class="btn btn-outline btn-sm os-followup-btn" data-followup="missing">⚠️ 付帯抜け・リスク炙り出し</button>
+                <button type="button" class="btn btn-outline btn-sm os-followup-btn" data-followup="subtract">✂️ 現場目線で引き算・簡潔化</button>
+                <button type="button" class="btn btn-outline btn-sm os-followup-btn" data-followup="tone">🤝 相手視点＋αへ表現調整</button>
+                <button type="button" id="fieldSendVerifyBtn" class="btn btn-primary btn-sm">🛡️ 信用度＆7ゲート検証へ</button>
+              </div>
+            </div>
           </div>
         </div>
       </section>
@@ -497,6 +529,318 @@
       <!-- ================================================================
            VIEW 5: 相談・照合履歴
            ================================================================ -->
+      <!-- ================================================================
+           VIEW 5: 第三軸 - 信用度判定・7ゲート検印・失敗挽回型化
+           ================================================================ -->
+      <section id="view-verify" class="view-section hidden">
+        <div class="page-header">
+          <div>
+            <h2 class="page-title">🛡️ 信用度判定・7ゲート検印・失敗挽回型</h2>
+            <p class="page-desc">「AIは必ず間違える」前提に立ち、信用度ランク（S〜C）と3大NGサインで止め、7ゲート最終検印と失敗の型化まで完遂します。</p>
+          </div>
+        </div>
+
+        <div class="os-subtabs">
+          <button type="button" class="os-subtab active" data-sub="trust">🛡️ 信用度S〜C ＆ 7ゲート検印</button>
+          <button type="button" class="os-subtab" data-sub="recovery">♻️ 失敗挽回 ＆ 組織プロンプト庫</button>
+        </div>
+
+        <!-- Subview 1: Trust Rank + NG Signs + 7 Gates -->
+        <div class="os-subview active" data-subview="trust">
+          <div class="card">
+            <div class="card-title">1. AI出力の「信用度ランク（Rank S〜C）」ソース別判定</div>
+            <p style="font-size:12.5px;color:var(--text-sub);margin:0 0 10px;">AIの信用度は「何の情報源を使って答えたか」で決まります。該当ランクをタップして必須検証ゲートを確認してください。</p>
+            <div id="verifyRankGrid" class="os-rank-grid">
+              <button type="button" class="os-rank-card rk-s active" data-rank="S">
+                <div class="os-rk-name" style="color:var(--success);">Rank S</div>
+                <div class="os-rk-pct" style="color:var(--success);">信用度 高（85〜95%）</div>
+                <div class="os-rk-desc">最新版一次資料のみ・頁/条文番号明示</div>
+              </button>
+              <button type="button" class="os-rank-card rk-a" data-rank="A">
+                <div class="os-rk-name" style="color:#1D63D8;">Rank A</div>
+                <div class="os-rk-pct" style="color:#1D63D8;">信用度 中（60〜80%）</div>
+                <div class="os-rk-desc">複数資料PDF/Excelを突き合わせ計算・比較</div>
+              </button>
+              <button type="button" class="os-rank-card rk-b" data-rank="B">
+                <div class="os-rk-name" style="color:var(--warn);">Rank B</div>
+                <div class="os-rk-pct" style="color:var(--warn);">信用度 低〜中（40〜60%）</div>
+                <div class="os-rk-desc">法令解釈・一般知識・Web検索を含む推論</div>
+              </button>
+              <button type="button" class="os-rank-card rk-c" data-rank="C">
+                <div class="os-rk-name" style="color:var(--danger);">Rank C</div>
+                <div class="os-rk-pct" style="color:var(--danger);">信用度 極低（20〜40%）</div>
+                <div class="os-rk-desc">資料外の推測補完・イメージ画像/動画生成</div>
+              </button>
+            </div>
+            <div id="verifyRankDetail" class="os-notice os-notice-ok"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-title" style="color:var(--danger);">2. 即「信用度ゼロ」判定！差し戻すべき3つのNGサイン</div>
+            <label class="os-check-item"><input type="checkbox" class="os-ng-chk" value="根拠の欠落（「〜と考えられます」「一般的には〜」と曖昧で、図面番号・頁番号・条文番号が示されていない）"><div><div class="os-ctitle">NG 1：根拠の欠落</div><div class="os-cdesc">「〜と考えられます」「一般的には〜」とぼかし、図面番号・頁番号・条文番号を示さない</div></div></label>
+            <label class="os-check-item"><input type="checkbox" class="os-ng-chk" value="断定の過剰（現地の既存躯体や隠蔽部など未確認領域について「施工可能」「問題なし」と勝手に断言している）"><div><div class="os-ctitle">NG 2：断定の過剰</div><div class="os-cdesc">見ていない既存状況や隠蔽部について「施工可能です」「問題ありません」と断言する</div></div></label>
+            <label class="os-check-item"><input type="checkbox" class="os-ng-chk" value="単位・前提の混在（「一式」と数量×単価、税込と税抜、本工事と別途工事の境界が混ざっている）"><div><div class="os-ctitle">NG 3：単位・前提の混在</div><div class="os-cdesc">「一式」と数量×単価、税込・税抜、本工事と別途工事がごちゃ混ぜになっている</div></div></label>
+
+            <div id="osNgAlertArea" class="hidden" style="margin-top:12px;">
+              <div class="os-notice os-notice-danger">
+                <strong>⛔ 信用度ゼロ判定！このまま現場指示・外部提出は厳禁です。</strong><br>
+                下の「差し戻し追撃プロンプト」で即座にAIへ再出力を命じてください。
+              </div>
+              <div id="osNgRebuttalPrompt" class="os-prompt-box"></div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;">
+                <button type="button" id="osCopyRebuttalBtn" class="btn btn-outline btn-sm">📋 差し戻し指示をコピー</button>
+                <button type="button" id="osSendRebuttalBtn" class="btn btn-gold btn-sm">🏗️ 現場AIへ差し戻し投入</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+              <div class="card-title" style="margin:0;">3. 外部提出・現場指示前の「最終点検 7つのゲート」</div>
+              <span id="osGateCounter" class="os-pill os-pill-gold">0 / 7 完了</span>
+            </div>
+            <div class="os-grid-2" style="margin-bottom:10px;">
+              <div class="form-group" style="margin-bottom:0;">
+                <label for="osGateDocName">対象案件・書類名</label>
+                <input id="osGateDocName" class="form-control" type="text" placeholder="例：住吉団地 外壁修繕 質疑書ドラフト">
+              </div>
+              <div class="form-group" style="margin-bottom:0;">
+                <label for="osGateSigner">監督者（最終責任者）氏名</label>
+                <input id="osGateSigner" class="form-control" type="text" placeholder="例：中井 裕士">
+              </div>
+            </div>
+            <div id="osGatesList"></div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;">
+              <button type="button" id="osSignGateBtn" class="btn btn-gold" disabled>🔏 監督者最終検印を記録（7/7必須）</button>
+              <button type="button" id="osResetGateBtn" class="btn btn-outline">チェックをリセット</button>
+            </div>
+            <div style="margin-top:16px;">
+              <div style="font-size:13px;font-weight:800;color:var(--navy-900);margin-bottom:8px;">📜 最近の最終検印ログ（暗号化Vault保存）</div>
+              <div id="osGateHistoryList"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Subview 2: Failure Recovery & Org Prompt Assets -->
+        <div class="os-subview" data-subview="recovery">
+          <div class="card">
+            <div class="card-title">♻️ 失敗からの挽回プロセス（ミスを組織の知恵へ変える4ステップ）</div>
+            <div class="os-notice os-notice-warn">
+              1回のミスで「AIは使えない」と止める組織は伸びない。<strong>検知 → 原因の自己帰属 → 軌道修正 → 標準プロンプトへ昇格</strong>のループで、ベテランの勘を全員の武器へ変える。
+            </div>
+            <div class="os-grid-2">
+              <div class="form-group">
+                <label for="osRecTitle">STEP 1：異常・矛盾の検知（何の業務で何が起きたか）</label>
+                <input id="osRecTitle" class="form-control" type="text" placeholder="例：見積比較でB社最安と誤判定（養生費の抜け見落とし）">
+              </div>
+              <div class="form-group">
+                <label for="osRecCat">対象業務カテゴリ</label>
+                <select id="osRecCat" class="form-control">
+                  <option value="積算・見積査定">積算・見積査定</option>
+                  <option value="図面照合・設計照査">図面照合・設計照査</option>
+                  <option value="工程管理・段取り">工程管理・段取り</option>
+                  <option value="契約・法務・安全監査">契約・法務・安全監査</option>
+                  <option value="現場記録・顧客対応">現場記録・顧客対応</option>
+                  <option value="業務アプリ・仕組み化">業務アプリ・仕組み化</option>
+                </select>
+              </div>
+            </div>
+            <div class="form-group">
+              <label for="osRecCause">STEP 2：原因の自己帰属（自分の指示から抜けていた前提・資料・制約）</label>
+              <input id="osRecCause" class="form-control" type="text" placeholder="例：「A社にありB社で抜けている付帯項目（養生・廃材処分・小運搬）を赤字比較せよ」と明示していなかった">
+            </div>
+            <div class="form-group">
+              <label for="osRecFix">STEP 3：軌道修正した追加指示（これを足したら100点になった標準指示文）</label>
+              <textarea id="osRecFix" class="form-control" rows="3" placeholder="例：3社の見積を項目別に横並び比較し、養生・廃材処分・小運搬・重機回送・諸経費の抜け漏れを全件抽出し、実質総額と交渉論点を整理せよ。"></textarea>
+            </div>
+            <label class="os-check-item checked">
+              <input type="checkbox" id="osRecPromote" checked>
+              <div>
+                <div class="os-ctitle">STEP 4：組織の「標準プロンプト資産庫」へ同時昇格する</div>
+                <div class="os-cdesc">次回から同じ見落としをゼロにできるよう、下の標準ライブラリへ自動登録します。</div>
+              </div>
+            </label>
+            <button type="button" id="osSaveRecBtn" class="btn btn-gold" style="margin-top:8px;">💾 挽回ログを記録 ＆ 組織資産へ登録</button>
+          </div>
+
+          <div class="card">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+              <div class="card-title" style="margin:0;">📚 組織の標準型（黄金プロンプト資産庫）</div>
+              <span id="osAssetCountBadge" class="os-pill os-pill-navy">6 型</span>
+            </div>
+            <div class="os-grid-2" style="margin-bottom:12px;">
+              <input id="osAssetSearch" class="form-control" type="text" placeholder="キーワード検索（例：見積、図面、KY、居住者）">
+              <select id="osAssetFilter" class="form-control">
+                <option value="ALL">すべての業務カテゴリ</option>
+                <option value="積算・見積査定">積算・見積査定</option>
+                <option value="図面照合・設計照査">図面照合・設計照査</option>
+                <option value="工程管理・段取り">工程管理・段取り</option>
+                <option value="契約・法務・安全監査">契約・法務・安全監査</option>
+                <option value="現場記録・顧客対応">現場記録・顧客対応</option>
+                <option value="業務アプリ・仕組み化">業務アプリ・仕組み化</option>
+              </select>
+            </div>
+            <div id="osAssetsList"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-title">📝 失敗からの挽回履歴</div>
+            <div id="osRecoveryList"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================================================================
+           VIEW 6: 第三軸 - 導入3週間・無料/有料ROI・中井OSガイド
+           ================================================================ -->
+      <section id="view-guide" class="view-section hidden">
+        <div class="page-header">
+          <div>
+            <h2 class="page-title">📘 導入3週間・ROI診断・中井OS実践ガイド</h2>
+            <p class="page-desc">初めてAIを使う人でも迷わない Google Gemini 統一ステップ、無料/有料プランの境界線とROI試算、中井OS哲学の全体像。</p>
+          </div>
+        </div>
+
+        <div class="os-subtabs">
+          <button type="button" class="os-subtab active" data-sub="beginner">🔰 初心者3週間ステップ</button>
+          <button type="button" class="os-subtab" data-sub="plan">💰 無料 vs 有料ROI診断</button>
+          <button type="button" class="os-subtab" data-sub="philosophy">🧭 中井OS 哲学＆7つの武器</button>
+        </div>
+
+        <!-- Subview A: Beginner 3-Week -->
+        <div class="os-subview active" data-subview="beginner">
+          <div class="card">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+              <div class="card-title" style="margin:0;">🔰 推奨ツール統一：まずは「Google Gemini」1本に絞る</div>
+              <span class="os-pill os-pill-gold">★ 中井社長も Gemini 実務愛用</span>
+            </div>
+            <div class="os-notice os-notice-info">
+              <strong>なぜ Google Gemini 1つに絞るのか？</strong><br>
+              ①スマホ1台・音声入力で「後輩に喋る感覚」のまま使える ／ ②現場写真・PDF・Googleドライブ・Gmailと直結 ／ ③雑談・検索から「実行部隊」へツールを変えずにステップアップできる。
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;margin:12px 0 6px;">
+              <strong style="font-size:13px;color:var(--navy-900);">挫折ゼロの「3週間・段階的導入ステップ」進捗</strong>
+              <strong id="osOnboardPctText" style="font-size:13px;color:#1D63D8;">0 / 9 完了 (0%)</strong>
+            </div>
+            <div class="os-prog-track"><div id="osOnboardBar" class="os-prog-fill" style="width:0%;"></div></div>
+            <div id="osOnboardSteps" style="margin-top:14px;"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-title">💬 職種別・最初の一歩「そのまま使える声かけ例」</div>
+            <div id="osStarterPrompts"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-title">📌 初心者が最初の1ヶ月で守る「たった3つの約束」</div>
+            <div class="os-grid-3">
+              <div class="os-asset-card"><div class="os-asset-title">約束 1：1回で完璧を求めない</div><div style="font-size:12px;color:var(--text-sub);margin-top:4px;">必ず2〜3回やり取りする。「違う、○○の観点で」「3点に絞って」と返すことで初めて使える。</div></div>
+              <div class="os-asset-card"><div class="os-asset-title">約束 2：個人情報・機密を入れない</div><div style="font-size:12px;color:var(--text-sub);margin-top:4px;">お客様の氏名・住所・電話番号・パスワード・口座情報などは入力せず伏せて使う。</div></div>
+              <div class="os-asset-card"><div class="os-asset-title">約束 3：最後の確認と送信は自分の目</div><div style="font-size:12px;color:var(--text-sub);margin-top:4px;">AIが作ったメールや書類を読まずに送らない。「最後に自分がOKを出す」だけは初日から徹底。</div></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Subview B: Free vs Paid & ROI -->
+        <div class="os-subview" data-subview="plan">
+          <div class="card">
+            <div class="card-title">🟢 いきなり課金不要！「無料プランで十分いける」範囲とメリット</div>
+            <div class="os-notice os-notice-ok">
+              <strong>無料版の3大メリット：</strong>①稟議不要・コストゼロで全員1分で開始 ／ ②スマホ音声入力・黒板/手書き写真認識の基本体験が無料でも快適 ／ ③「壁打ち習慣」を身につける最高の練習場。
+            </div>
+            <div style="overflow-x:auto;">
+              <table class="os-table">
+                <thead><tr><th>業務シーン</th><th>無料版で十分こなせる具体例</th></tr></thead>
+                <tbody>
+                  <tr><td><strong>日常の疑問・用語確認</strong></td><td>専門用語・工法の噛み砕き、新人への説明案、朝礼スピーチのネタ出し</td></tr>
+                  <tr><td><strong>軽い文章作成・言い換え</strong></td><td>お礼・日程調整メール、箇条書きからの日報清書、居住者向け案内文のトーン調整</td></tr>
+                  <tr><td><strong>短文・単発メモの要約</strong></td><td>長文メールの要点3行まとめ、会議メモから宿題(ToDo)抜き出し、A4 1〜2枚の仕様整理</td></tr>
+                  <tr><td><strong>音声入力での現場メモ</strong></td><td>現場巡視中に声で吹き込んだ気づき・是正メモの箇条書き化、移動中の段取り壁打ち</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-title">🔵 有料版「強力なAI」の本質 ＆ 切り替えるべき4つの合図</div>
+            <p style="font-size:12.5px;color:var(--text-sub);margin:0 0 10px;">有料版は単なる容量差ではなく、<strong>①ベテラン参謀レベルの推論力（Reasoning）</strong>と<strong>②会議室テーブル全面に図面・仕様書・3社見積を広げて一括突合できる超大容量コンテキスト</strong>が本質です。当てはまる項目をチェックしてください。</p>
+            <label class="os-check-item"><input type="checkbox" class="os-plan-chk"><div class="os-ctitle">① 資料ボリューム：数十頁の仕様書・図面PDF・複数見積を丸ごと読ませたい</div></label>
+            <label class="os-check-item"><input type="checkbox" class="os-plan-chk"><div class="os-ctitle">② 処理の深さ：矛盾突合・付帯工事抜け推理・リカバリー工程3案比較をしたい</div></label>
+            <label class="os-check-item"><input type="checkbox" class="os-plan-chk"><div class="os-ctitle">③ 利用頻度：毎日実務で使い、回数制限ロックがかかると仕事が止まる</div></label>
+            <label class="os-check-item"><input type="checkbox" class="os-plan-chk"><div class="os-ctitle">④ ミス影響度：積算・契約・設計質疑など1つの見落としが数十万〜数百万円の損失に直結</div></label>
+            <div id="osPlanResultBox" class="os-notice os-notice-ok" style="margin-top:10px;"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-title">📈 有料プラン ROI（投資対効果）シミュレーター</div>
+            <div class="os-grid-3" style="margin-bottom:12px;">
+              <div class="form-group" style="margin-bottom:0;">
+                <label for="osRoiWage">時間単価（給与＋経費・円/時）</label>
+                <input id="osRoiWage" class="form-control" type="number" value="4000" step="500" min="1000">
+              </div>
+              <div class="form-group" style="margin-bottom:0;">
+                <label for="osRoiHours">月間削減見込み（時間/月）</label>
+                <input id="osRoiHours" class="form-control" type="number" value="15" step="1" min="1">
+              </div>
+              <div class="form-group" style="margin-bottom:0;">
+                <label for="osRoiCost">有料プラン月額（円/月）</label>
+                <input id="osRoiCost" class="form-control" type="number" value="2900" step="100" min="500">
+              </div>
+            </div>
+            <div class="os-kpi-grid">
+              <div class="os-kpi gold"><div class="os-kpi-lbl">月間創出価値</div><div id="osRoiValue" class="os-kpi-val">60,000円</div><div class="os-kpi-sub">時間削減のみ（赤字回避別）</div></div>
+              <div class="os-kpi green"><div class="os-kpi-lbl">月間純メリット</div><div id="osRoiNet" class="os-kpi-val">+57,100円</div><div class="os-kpi-sub">創出価値 − プラン月額</div></div>
+              <div class="os-kpi blue"><div class="os-kpi-lbl">投資対効果（ROI）</div><div id="osRoiMult" class="os-kpi-val">20.7 倍</div><div class="os-kpi-sub">＋付帯抜け防止で更に拡大</div></div>
+              <div class="os-kpi"><div class="os-kpi-lbl">損益分岐ライン</div><div id="osRoiPay" class="os-kpi-val">1日 2.2分</div><div class="os-kpi-sub">月20営業日換算の時短で回収</div></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Subview C: Nakai OS Philosophy & 7 Weapons -->
+        <div class="os-subview" data-subview="philosophy">
+          <div class="card" style="background:linear-gradient(135deg,#0A1628 0%,#16325B 100%);color:#fff;border:1.5px solid var(--gold-500);">
+            <span class="os-pill os-pill-gold" style="margin-bottom:8px;">HIROes 中井OS コア哲学 v4.0</span>
+            <h3 style="margin:4px 0 8px;font-size:18px;color:#fff;">「検索のGoogle先生」から「実行部隊としてのAI」へ</h3>
+            <p style="margin:0;font-size:13px;color:#D8E3F0;">AIは網羅とドラフト作成という一次実務を超高速で担う「部下」。しかし現場の実情を踏まえ、最終判断を下し全責任を負うのは100%人間（指揮官）である。</p>
+            <div style="margin-top:12px;padding:10px 12px;border-radius:10px;background:rgba(255,255,255,0.08);border-left:3.5px solid var(--gold-500);font-size:12.5px;">
+              <strong style="color:#F7DF8B;">★ 中井社長 客観判定スコアカード：【◎ 達成（上位数%の第3層・対話型共創を体現）】</strong><br>
+              ①AIを実行部隊として一次資料処理へ投入 ／ ②違和感があれば即ダメ出し・壁打ち再構成 ／ ③原因を自己帰属して前提再定義 ／ ④現場実態と相手視点で引き算決断・最終検印
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-title">🧭 立場を超えて貫く「4つの行動原則」</div>
+            <div class="os-grid-2">
+              <div class="os-asset-card" style="border-left:4px solid var(--navy-900);"><div class="os-asset-title">01. 不足の認識と事実の直視</div><div style="font-size:12px;color:var(--text-sub);margin-top:4px;">流暢な文章に惑わされず未確認事項を直視。「資料外の推測禁止・記載なしと出せ」と制約を課す。</div></div>
+              <div class="os-asset-card" style="border-left:4px solid #1D63D8;"><div class="os-asset-title">02. 原因の自己帰属と立体思考</div><div style="font-size:12px;color:var(--text-sub);margin-top:4px;">期待外れの答えは自分の指示の抜け漏れが原因。単発（点）でなく工程・原価・安全（立体）で指示する。</div></div>
+              <div class="os-asset-card" style="border-left:4px solid var(--warn);"><div class="os-asset-title">03. 責任境界の明確化</div><div style="font-size:12px;color:var(--text-sub);margin-top:4px;">「AIが問題ないと言った」は一切通用しない。外部提出・契約・安全判定の最終検印は100%人間。</div></div>
+              <div class="os-asset-card" style="border-left:4px solid var(--success);"><div class="os-asset-title">04. 相手視点の徹底追求＋αへの還元</div><div style="font-size:12px;color:var(--text-sub);margin-top:4px;">時短は手抜きではない。浮いた余力を「安全・品質」「職人が輝く段取り」「顧客への＋α配慮」「処遇改善」へ投資する。</div></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-title">🛠️ 現場で使えるAIの「7つの武器」と3つの共通ルール</div>
+            <div style="overflow-x:auto;">
+              <table class="os-table">
+                <thead><tr><th style="width:26%;">AIの武器</th><th style="width:40%;">建設実務での役立ち方</th><th style="width:34%;">監督者（人間）の鉄則</th></tr></thead>
+                <tbody>
+                  <tr><td><strong>1. 音声入力・対話</strong></td><td>巡視・移動中に話すだけで是正指示・日報・段取り整理</td><td>専門用語・業者名の誤変換確認</td></tr>
+                  <tr><td><strong>2. PDF・図面解析</strong></td><td>特記仕様書・契約書・複数見積を一括突合し矛盾抽出</td><td>旧版を混ぜない（最新版選定）</td></tr>
+                  <tr><td><strong>3. 写真・動画認識</strong></td><td>現況写真から危険・劣化を拾い、黒板・手書きメモを表化</td><td>死角があるため安全判定は目視</td></tr>
+                  <tr><td><strong>4. 書類ドラフト作成</strong></td><td>質疑書・KY・居住者案内文・工程表の60点下書きを量産</td><td>推測箇所を問い詰め引き算修正</td></tr>
+                  <tr><td><strong>5. 外部連携・期限管理</strong></td><td>メールから未回答宿題を抽出し、届出・検査期限を逆算</td><td>外部送信・日程確定は人間確認</td></tr>
+                  <tr><td><strong>6. ファイル整理・版管理</strong></td><td>案件別フォルダ整理、議事録統合・リネーム、旧版整理</td><td><strong>削除・上書きは必ず人間承認</strong></td></tr>
+                  <tr><td><strong>7. 仕組み化・アプリ連携</strong></td><td>定型チェックの標準化、HIROシリーズ等の現場アプリ連携</td><td>計算ロジックをブラックボックス化しない</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="os-notice os-notice-info" style="margin-top:10px;margin-bottom:0;">
+              <strong>3つの共通ルール：</strong>①現場は「音声＋写真」、事務所で「資料突合＋仕上げ」 ／ ②「閲覧・抽出」は自由、「送信・削除・確定」は人間ロック ／ ③操作手順より「頼み方（指示の型）」を覚える。
+            </div>
+          </div>
+        </div>
+      </section>
+
       <section id="view-history" class="view-section hidden">
         <div class="page-header">
           <div>
@@ -561,10 +905,11 @@
     <!-- モバイル下部ナビゲーション -->
     <nav class="mobile-bottom-nav">
       <button class="m-nav-btn active" data-view="field"><span class="m-icon">🏗️</span>現場AI</button>
-      <button class="m-nav-btn" data-view="compare"><span class="m-icon">📑</span>比較照合</button>
-      <button class="m-nav-btn" data-view="profile"><span class="m-icon">🧭</span>自己分析</button>
+      <button class="m-nav-btn" data-view="compare"><span class="m-icon">📑</span>比較</button>
+      <button class="m-nav-btn" data-view="verify"><span class="m-icon">🛡️</span>検証・型</button>
+      <button class="m-nav-btn" data-view="profile"><span class="m-icon">🧭</span>分析</button>
       <button class="m-nav-btn" data-view="report"><span class="m-icon">📊</span>レポート</button>
-      <button class="m-nav-btn" data-view="history"><span class="m-icon">🗂️</span>履歴</button>
+      <button class="m-nav-btn" data-view="guide"><span class="m-icon">📘</span>ガイド</button>
     </nav>
   </div>
 
@@ -634,6 +979,7 @@
   <script src="./file-parser.js"></script>
   <script src="./profile-engine.js"></script>
   <script src="./field-ai.js"></script>
+  <script src="./commander-os.js"></script>
   <script src="./app.js"></script>
 </body>
 </html>

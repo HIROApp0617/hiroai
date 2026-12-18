@@ -1,5 +1,5 @@
-/* HIRO AI Service Worker v1.0.0 */
-const CACHE_NAME = 'hiro-ai-v1.1.0';
+/* HIRO AI Service Worker v4.0.0 */
+const CACHE_NAME = 'hiro-ai-v4.0.0';
 const ASSETS = [
   './',
   './index.html',
@@ -9,6 +9,7 @@ const ASSETS = [
   './file-parser.js',
   './profile-engine.js',
   './field-ai.js',
+  './commander-os.js',
   './app.js',
   './manifest.json',
   './icons/icon-192.png',

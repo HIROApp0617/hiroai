@@ -1,7 +1,7 @@
 {
-  "name": "HIRO AI | 現場状況対応AI & 自己分析コーチング",
+  "name": "HIRO AI v4.0 | 現場実行部隊AI & 検証7ゲート & 自己分析OS",
   "short_name": "HIRO AI",
-  "description": "HIROシリーズ統括AIプラットフォーム（第一軸：マルチモーダル現場AI・訂正指示照合／第二軸：中井OS準拠 自己分析プロファイリング＆コーチング）",
+  "description": "HIROシリーズ統括AIプラットフォーム v4.0（第一軸：実行部隊マルチモーダル現場AI・訂正指示照合／第二軸：中井OS準拠 自己分析60問＆コーチング／第三軸：信用度S〜C・7ゲート検印・失敗挽回型・導入3週間＆ROI）",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
