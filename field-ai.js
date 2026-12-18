@@ -83,19 +83,40 @@ window.HiroFieldAI = (() => {
   // =========================================================================
   // Gemini API Caller (Supports direct Gemini API or Cloudflare Worker Proxy)
   // =========================================================================
-  async function callGemini({ apiKey, proxyUrl, model, systemPrompt, parts }) {
-    const targetModel = model || 'gemini-2.5-flash';
-    let endpoint = '';
-    const headers = { 'Content-Type': 'application/json' };
+  const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
 
-    if (proxyUrl && proxyUrl.trim()) {
-      endpoint = proxyUrl.trim();
-    } else if (apiKey && apiKey.trim()) {
-      endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(targetModel)}:generateContent?key=${encodeURIComponent(apiKey.trim())}`;
-    } else {
+  async function postGeminiRequest(endpoint, headers, body) {
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(body)
+    });
+    if (!res.ok) {
+      let errMsg = `HTTP ${res.status}`;
+      try {
+        const j = await res.json();
+        if (j.error && j.error.message) errMsg = j.error.message;
+      } catch (_) {}
+      return { ok: false, status: res.status, errMsg };
+    }
+    const data = await res.json();
+    return { ok: true, data };
+  }
+
+  async function callGemini({ apiKey, proxyUrl, model, systemPrompt, parts }) {
+    const useProxy = !!(proxyUrl && proxyUrl.trim());
+    const hasKey = !!(apiKey && apiKey.trim());
+    if (!useProxy && !hasKey) {
       return { ok: false, offline: true, text: '' };
     }
 
+    let targetModel = (model && String(model).trim()) || DEFAULT_GEMINI_MODEL;
+    // Normalize retired/legacy defaults automatically when calling direct API
+    if (!useProxy && (targetModel === 'gemini-2.5-flash' || targetModel === 'gemini-2.0-flash')) {
+      targetModel = DEFAULT_GEMINI_MODEL;
+    }
+
+    const headers = { 'Content-Type': 'application/json' };
     const body = {
       systemInstruction: {
         parts: [{ text: systemPrompt }]
@@ -112,27 +133,32 @@ window.HiroFieldAI = (() => {
       }
     };
 
-    const res = await fetch(endpoint, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(body)
-    });
+    const buildEndpoint = (m) => useProxy
+      ? proxyUrl.trim()
+      : `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent?key=${encodeURIComponent(apiKey.trim())}`;
 
-    if (!res.ok) {
-      let errMsg = `HTTP ${res.status}`;
-      try {
-        const j = await res.json();
-        if (j.error && j.error.message) errMsg = j.error.message;
-      } catch (_) {}
-      throw new Error(`AI API通信エラー: ${errMsg}`);
+    let result = await postGeminiRequest(buildEndpoint(targetModel), headers, body);
+
+    // Self-healing fallback: if API reports a model is unavailable to new users, retry once with recommended model
+    if (!result.ok && !useProxy && /no longer available|not found|is not supported/i.test(result.errMsg)) {
+      const m = result.errMsg.match(/Please update your code to use models\/([a-zA-Z0-9._-]+)/i);
+      const fallbackModel = (m && m[1]) || DEFAULT_GEMINI_MODEL;
+      if (fallbackModel !== targetModel) {
+        targetModel = fallbackModel;
+        result = await postGeminiRequest(buildEndpoint(targetModel), headers, body);
+      }
     }
 
-    const data = await res.json();
+    if (!result.ok) {
+      throw new Error(`AI API通信エラー: ${result.errMsg}`);
+    }
+
+    const data = result.data;
     const candidate = data.candidates && data.candidates[0];
     const text = candidate && candidate.content && candidate.content.parts
       ? candidate.content.parts.map((p) => p.text || '').join('\n')
       : '';
-    return { ok: true, offline: false, text: text || '(AIから空の応答が返されました)' };
+    return { ok: true, offline: false, usedModel: targetModel, text: text || '(AIから空の応答が返されました)' };
   }
 
   // =========================================================================

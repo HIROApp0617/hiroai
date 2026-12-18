@@ -8,7 +8,7 @@
  */
 window.HIRO_AI_CONFIG = {
   appName: "HIRO AI",
-  appVersion: "4.2.0",
+  appVersion: "4.3.0",
   brandOwner: "株式会社HIROes",
 
   // Firebase Realtime Database URL（例: "https://hiroai-xxxxx-default-rtdb.firebaseio.com"）
@@ -25,7 +25,7 @@ window.HIRO_AI_CONFIG = {
   // 運用時はCloudflare WorkerプロキシURLを指定することも可能です
   geminiApiKey: "",
   geminiProxyUrl: "",
-  geminiModel: "gemini-2.5-flash",
+  geminiModel: "gemini-3.5-flash-lite",
 
   // 将来のネイティブアプリ化（Capacitor iOS/Android）用識別子
   nativeAppId: "jp.hiroes.hiroai"

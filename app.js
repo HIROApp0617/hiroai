@@ -47,7 +47,7 @@
       apiConfig: {
         apiKey: CFG.geminiApiKey || '',
         proxyUrl: CFG.geminiProxyUrl || '',
-        model: CFG.geminiModel || 'gemini-2.5-flash'
+        model: CFG.geminiModel || 'gemini-3.5-flash-lite'
       },
       commander: CommanderOS ? CommanderOS.createDefaultCommanderData() : { assets: [], recoveries: [], gateHistory: [], onboardChecks: Array(9).fill(false) }
     };
@@ -292,6 +292,12 @@
     await dbPut(`privateVaults/${state.session.loginId}`, envelope);
   }
 
+  function normalizeGeminiModel(m) {
+    const def = CFG.geminiModel || 'gemini-3.5-flash-lite';
+    if (!m || m === 'gemini-2.5-flash' || m === 'gemini-2.0-flash') return def;
+    return m;
+  }
+
   async function loadCurrentVault() {
     if (!state.session) return;
     const { data } = await dbGet(`privateVaults/${state.session.loginId}`);
@@ -299,6 +305,8 @@
       try {
         const decrypted = await Privacy.decryptPrivateVault(data, state.session.passphrase);
         state.vault = { ...createEmptyVault(), ...decrypted };
+        if (!state.vault.apiConfig) state.vault.apiConfig = { apiKey: '', proxyUrl: '', model: CFG.geminiModel || 'gemini-3.5-flash-lite' };
+        state.vault.apiConfig.model = normalizeGeminiModel(state.vault.apiConfig.model);
         if (CommanderOS) CommanderOS.ensureCommanderData(state.vault);
         state.selectedGoalId = state.vault.selectedGoalId || 'leader';
         return;
@@ -1720,7 +1728,16 @@
   function openSettingsModal() {
     document.getElementById('cfgGeminiKey').value = state.vault.apiConfig.apiKey || '';
     document.getElementById('cfgGeminiProxy').value = state.vault.apiConfig.proxyUrl || '';
-    document.getElementById('cfgGeminiModel').value = state.vault.apiConfig.model || 'gemini-2.5-flash';
+    const _mSel = document.getElementById('cfgGeminiModel');
+    const _curModel = normalizeGeminiModel(state.vault.apiConfig && state.vault.apiConfig.model);
+    state.vault.apiConfig.model = _curModel;
+    if (![..._mSel.options].some((o) => o.value === _curModel)) {
+      const opt = document.createElement('option');
+      opt.value = _curModel;
+      opt.textContent = `${_curModel}（カスタム）`;
+      _mSel.appendChild(opt);
+    }
+    _mSel.value = _curModel;
     document.getElementById('cfgOtpCode').value = '';
     document.getElementById('cfgNewPw').value = '';
     document.getElementById('settingsModal').classList.remove('hidden');

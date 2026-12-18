@@ -1,5 +1,5 @@
 {
-  "name": "HIRO AI v4.2 | 現場実行部隊AI & 検証7ゲート & 自己分析OS",
+  "name": "HIRO AI v4.3 | 現場実行部隊AI & 検証7ゲート & 自己分析OS",
   "short_name": "HIRO AI",
   "description": "HIROシリーズ統括AIプラットフォーム v4.0（第一軸：実行部隊マルチモーダル現場AI・訂正指示照合／第二軸：中井OS準拠 自己分析60問＆コーチング／第三軸：信用度S〜C・7ゲート検印・失敗挽回型・導入3週間＆ROI）",
   "start_url": "./index.html",
@@ -11,19 +11,19 @@
   "lang": "ja",
   "icons": [
     {
-      "src": "./icon-192.png?v=4.2",
+      "src": "./icon-192.png?v=4.3",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any maskable"
     },
     {
-      "src": "./icon-512.png?v=4.2",
+      "src": "./icon-512.png?v=4.3",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any maskable"
     },
     {
-      "src": "./icon-1024.png?v=4.2",
+      "src": "./icon-1024.png?v=4.3",
       "sizes": "1024x1024",
       "type": "image/png",
       "purpose": "any"
