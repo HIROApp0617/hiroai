@@ -1425,3 +1425,53 @@ textarea.form-control {
 .os-kpi-sub { font-size: 10.5px; color: var(--text-muted); margin-top: 2px; }
 
 .m-nav-btn { font-size: 10px; }
+
+/* ---------- Doppelganger Red-Pen Learning Box (v4.5) ---------- */
+.persona-train-box {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  background: linear-gradient(135deg, rgba(10, 22, 40, 0.04), rgba(212, 175, 55, 0.11));
+  border: 1.5px solid rgba(212, 175, 55, 0.55);
+}
+.persona-train-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--navy-900);
+  margin-bottom: 6px;
+}
+.persona-rules-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 180px;
+  overflow-y: auto;
+}
+.persona-rule-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: #F8FAFD;
+  border: 1px solid var(--border);
+  font-size: 12.5px;
+  color: var(--text-main);
+}
+.persona-rule-del {
+  background: var(--danger-bg);
+  color: var(--danger);
+  border: 1px solid rgba(198, 40, 40, 0.25);
+  border-radius: 6px;
+  padding: 3px 8px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  flex-shrink: 0;
+}

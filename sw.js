@@ -1,5 +1,5 @@
-/* HIRO AI Service Worker v4.3.0 */
-const CACHE_NAME = 'hiro-ai-v4.3.0';
+/* HIRO AI Service Worker v4.5.0 */
+const CACHE_NAME = 'hiro-ai-v4.5.0';
 const ASSETS = [
   './',
   './index.html',

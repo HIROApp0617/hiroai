@@ -25,6 +25,8 @@
     session: null, // { loginId, name, company, isAdmin, passphrase }
     vault: createEmptyVault(),
     activeView: 'field',
+    fieldAnswerMode: 'doppelganger',
+    fieldAudience: 'auto',
     fieldPreset: 'ur',
     comparePreset: 'ur',
     fieldFiles: [],
@@ -47,7 +49,9 @@
       apiConfig: {
         apiKey: CFG.geminiApiKey || '',
         proxyUrl: CFG.geminiProxyUrl || '',
-        model: CFG.geminiModel || 'gemini-3.5-flash-lite'
+        model: CFG.geminiModel || 'gemini-3.5-flash-lite',
+        personaNote: '',
+        personaRules: []
       },
       commander: CommanderOS ? CommanderOS.createDefaultCommanderData() : { assets: [], recoveries: [], gateHistory: [], onboardChecks: Array(9).fill(false) }
     };
@@ -307,6 +311,7 @@
         state.vault = { ...createEmptyVault(), ...decrypted };
         if (!state.vault.apiConfig) state.vault.apiConfig = { apiKey: '', proxyUrl: '', model: CFG.geminiModel || 'gemini-3.5-flash-lite' };
         state.vault.apiConfig.model = normalizeGeminiModel(state.vault.apiConfig.model);
+        if (!Array.isArray(state.vault.apiConfig.personaRules)) state.vault.apiConfig.personaRules = [];
         if (CommanderOS) CommanderOS.ensureCommanderData(state.vault);
         state.selectedGoalId = state.vault.selectedGoalId || 'leader';
         return;
@@ -479,7 +484,7 @@
     renderStep1Form();
     renderStep2Page();
     renderReport();
-    renderHistory();
+    renderHistory(); renderPersonaRulesUI();
     if (CommanderOS) {
       CommanderOS.init({
         getVault: () => state.vault,
@@ -854,13 +859,17 @@
     }
     const btn = document.getElementById('fieldSubmitBtn');
     btn.disabled = true;
-    btn.innerHTML = '<span class="spinner"></span> 写真・図面・ファイルを解析中...';
+    btn.innerHTML = state.fieldAnswerMode === 'doppelganger' ? '<span class="spinner"></span> 中井の思考回路で回答を生成中...' : '<span class="spinner"></span> 写真・図面・ファイルを解析中...';
 
     try {
       const recentFieldHistory = (state.vault.history || []).filter((h) => h.type === 'field');
       const res = await FieldAI.askFieldAI({
         question: q,
         clientPresetId: state.fieldPreset,
+        answerMode: state.fieldAnswerMode,
+        targetAudience: state.fieldAudience,
+        personaNote: (state.vault.apiConfig && state.vault.apiConfig.personaNote) || '',
+        personaRules: (state.vault.apiConfig && state.vault.apiConfig.personaRules) || [],
         files: state.fieldFiles,
         apiConfig: state.vault.apiConfig,
         history: recentFieldHistory,
@@ -868,7 +877,7 @@
       });
       state.lastFieldResult = res.answer;
       document.getElementById('fieldResultBadge').textContent = res.mode === 'gemini-live'
-        ? `✨ HIRO AI 精密解析完了（${FieldAI.CLIENT_PRESETS[state.fieldPreset].name}）`
+        ? (state.fieldAnswerMode === 'doppelganger' ? `🧠 中井ドッペルゲンガー回答（${(FieldAI.TARGET_AUDIENCES[state.fieldAudience] || {}).name || '自動'}）` : `✨ HIRO AI 実務解析完了（${FieldAI.CLIENT_PRESETS[state.fieldPreset].name}）`)
         : '🧭 ローカル構造化チェック（APIキー設定でAI視覚解析が有効になります）';
       document.getElementById('fieldResultBody').innerHTML = renderMarkdown(res.answer);
       document.getElementById('fieldResultArea').classList.remove('hidden');
@@ -889,7 +898,7 @@
       showToast(e.message, 4000);
     } finally {
       btn.disabled = false;
-      btn.textContent = '✨ 実行部隊（AI）で解析・回答を生成する';
+      btn.textContent = state.fieldAnswerMode === 'doppelganger' ? '🧠 HIRO AI（中井の分身）に聞く' : '✨ 実行部隊（AI）で実務解析する';
     }
   });
 
@@ -1738,8 +1747,11 @@
       _mSel.appendChild(opt);
     }
     _mSel.value = _curModel;
+    const _pNote = document.getElementById('cfgPersonaNote');
+    if (_pNote) _pNote.value = (state.vault.apiConfig && state.vault.apiConfig.personaNote) || '';
     document.getElementById('cfgOtpCode').value = '';
     document.getElementById('cfgNewPw').value = '';
+    renderPersonaRulesUI();
     document.getElementById('settingsModal').classList.remove('hidden');
   }
   function closeSettingsModal() {
@@ -1757,7 +1769,9 @@
     state.vault.apiConfig = {
       apiKey: document.getElementById('cfgGeminiKey').value.trim(),
       proxyUrl: document.getElementById('cfgGeminiProxy').value.trim(),
-      model: document.getElementById('cfgGeminiModel').value
+      model: document.getElementById('cfgGeminiModel').value,
+      personaNote: ((document.getElementById('cfgPersonaNote') || {}).value || '').trim(),
+      personaRules: Array.isArray(state.vault.apiConfig && state.vault.apiConfig.personaRules) ? state.vault.apiConfig.personaRules : []
     };
 
     if (!state.session.isAdmin) {
@@ -1889,6 +1903,105 @@
     }
   });
 
+  function renderAnswerModeBar() {
+    const bar = document.getElementById('fieldAnswerModeBar');
+    if (!bar || !FieldAI.ANSWER_MODES) return;
+    bar.innerHTML = Object.values(FieldAI.ANSWER_MODES).map((m) => `
+      <button type="button" class="preset-chip ${m.id === state.fieldAnswerMode ? 'active' : ''}" data-amode="${m.id}">${m.name}</button>
+    `).join('');
+    bar.querySelectorAll('.preset-chip').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.fieldAnswerMode = btn.dataset.amode;
+        renderAnswerModeBar();
+        const subBtn = document.getElementById('fieldSubmitBtn');
+        if (subBtn && !subBtn.disabled) {
+          subBtn.textContent = state.fieldAnswerMode === 'doppelganger'
+            ? '🧠 HIRO AI（中井の分身）に聞く'
+            : '✨ 実行部隊（AI）で実務解析する';
+        }
+      });
+    });
+  }
+  function renderAudienceBar() {
+    const bar = document.getElementById('fieldAudienceBar');
+    if (!bar || !FieldAI.TARGET_AUDIENCES) return;
+    bar.innerHTML = Object.values(FieldAI.TARGET_AUDIENCES).map((a) => `
+      <button type="button" class="preset-chip ${a.id === state.fieldAudience ? 'active' : ''}" data-aud="${a.id}">${a.name}</button>
+    `).join('');
+    bar.querySelectorAll('.preset-chip').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.fieldAudience = btn.dataset.aud;
+        renderAudienceBar();
+      });
+    });
+  }
+
+  function renderPersonaRulesUI() {
+    const rules = Array.isArray(state.vault.apiConfig && state.vault.apiConfig.personaRules)
+      ? state.vault.apiConfig.personaRules
+      : [];
+    const badge = document.getElementById('personaRuleCountBadge');
+    if (badge) badge.textContent = `学習ルール ${rules.length}件`;
+
+    const listEl = document.getElementById('cfgPersonaRulesList');
+    if (!listEl) return;
+    if (rules.length === 0) {
+      listEl.innerHTML = '<div style="font-size:12px;color:var(--text-muted);padding:6px 2px;">まだ赤入れ学習ルールはありません。回答画面の下から「俺ならこう言う」を1行登録すると自動で蓄積されます。</div>';
+      return;
+    }
+    listEl.innerHTML = rules.map((r, idx) => `
+      <div class="persona-rule-item">
+        <span>${idx + 1}. ${esc(r.text || '')}</span>
+        <button type="button" class="persona-rule-del" data-ridx="${idx}">削除</button>
+      </div>
+    `).join('');
+    listEl.querySelectorAll('.persona-rule-del').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const i = Number(btn.dataset.ridx);
+        if (!Array.isArray(state.vault.apiConfig.personaRules)) return;
+        state.vault.apiConfig.personaRules.splice(i, 1);
+        await saveCurrentVault();
+        renderPersonaRulesUI();
+        showToast('学習ルールを削除しました');
+      });
+    });
+  }
+
+  async function addQuickPersonaRule(retryAfter) {
+    const inp = document.getElementById('quickPersonaRuleInput');
+    if (!inp) return;
+    const text = inp.value.trim();
+    if (!text) {
+      showToast('「俺ならこう言う」の1行ルールを入力してください');
+      inp.focus();
+      return;
+    }
+    if (!state.vault.apiConfig) state.vault.apiConfig = { apiKey: '', proxyUrl: '', model: CFG.geminiModel || 'gemini-3.5-flash-lite', personaNote: '', personaRules: [] };
+    if (!Array.isArray(state.vault.apiConfig.personaRules)) state.vault.apiConfig.personaRules = [];
+    state.vault.apiConfig.personaRules.unshift({
+      id: 'pr_' + Date.now(),
+      text,
+      createdAt: new Date().toISOString()
+    });
+    state.vault.apiConfig.personaRules = state.vault.apiConfig.personaRules.slice(0, 30);
+    await saveCurrentVault();
+    inp.value = '';
+    renderPersonaRulesUI();
+    showToast('✅ 中井ドッペルゲンガーに覚えさせました（クラウド同期済）', 3200);
+    if (retryAfter) {
+      const subBtn = document.getElementById('fieldSubmitBtn');
+      if (subBtn && !subBtn.disabled) subBtn.click();
+    }
+  }
+
+  const _saveRuleBtn = document.getElementById('savePersonaRuleBtn');
+  if (_saveRuleBtn) _saveRuleBtn.addEventListener('click', () => addQuickPersonaRule(false));
+  const _saveRetryBtn = document.getElementById('saveAndRetryRuleBtn');
+  if (_saveRetryBtn) _saveRetryBtn.addEventListener('click', () => addQuickPersonaRule(true));
+
+  renderAnswerModeBar();
+  renderAudienceBar();
+  renderPersonaRulesUI();
   renderPresetBar('fieldPresetBar', state.fieldPreset, (p) => { state.fieldPreset = p; });
   renderPresetBar('comparePresetBar', state.comparePreset, (p) => { state.comparePreset = p; });
   updateSyncBadge();

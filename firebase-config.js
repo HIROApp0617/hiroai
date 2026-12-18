@@ -8,7 +8,7 @@
  */
 window.HIRO_AI_CONFIG = {
   appName: "HIRO AI",
-  appVersion: "4.3.0",
+  appVersion: "4.5.0",
   brandOwner: "株式会社HIROes",
 
   // Firebase Realtime Database URL（例: "https://hiroai-xxxxx-default-rtdb.firebaseio.com"）
