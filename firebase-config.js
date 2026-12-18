@@ -13,7 +13,7 @@ window.HIRO_AI_CONFIG = {
 
   // Firebase Realtime Database URL（例: "https://hiroai-xxxxx-default-rtdb.firebaseio.com"）
   // 未設定（空文字）の場合は端末ローカル＋同一ブラウザ内で完全動作します。
-  firebaseDatabaseURL: "",
+    firebaseDatabaseURL: "https://hiroai-b4278-default-rtdb.firebaseio.com",
 
   // 管理者（中井さん）初期PIN（ログイン後、管理画面から変更可能）
   defaultAdminPin: "HIRO2026",
