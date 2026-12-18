@@ -1,5 +1,5 @@
-/* HIRO AI Service Worker v4.0.0 */
-const CACHE_NAME = 'hiro-ai-v4.0.0';
+/* HIRO AI Service Worker v4.1.0 */
+const CACHE_NAME = 'hiro-ai-v4.1.0';
 const ASSETS = [
   './',
   './index.html',
@@ -12,10 +12,11 @@ const ASSETS = [
   './commander-os.js',
   './app.js',
   './manifest.json',
-  './icons/icon-192.png',
-  './icons/icon-512.png',
-  './icons/apple-touch-icon.png',
-  './icons/icon.svg'
+  './icon-192.png',
+  './icon-512.png',
+  './apple-touch-icon.png',
+  './favicon.ico',
+  './icon.svg'
 ];
 
 self.addEventListener('install', (event) => {
@@ -38,7 +39,6 @@ self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
-  // Skip Firebase & Gemini API calls from static cache
   if (url.hostname.includes('firebaseio.com') || url.hostname.includes('googleapis.com') || url.hostname.includes('workers.dev')) {
     return;
   }

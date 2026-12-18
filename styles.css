@@ -29,7 +29,10 @@
   --shadow-sm: 0 2px 8px rgba(10, 22, 40, 0.06);
   --shadow-md: 0 8px 24px rgba(10, 22, 40, 0.11);
   --shadow-lg: 0 16px 40px rgba(10, 22, 40, 0.22);
+  --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
 }
 
 * {
@@ -117,11 +120,12 @@ html, body {
 /* ---------- Auth / Approval Gate Screen ---------- */
 .auth-screen {
   min-height: 100vh;
+  min-height: 100dvh;
   background: radial-gradient(circle at 50% 15%, #162E52 0%, #0A1628 58%, #050B14 100%);
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 24px 16px;
+  padding: calc(24px + var(--safe-top)) 16px calc(24px + var(--safe-bottom));
 }
 .auth-card {
   width: 100%;
@@ -370,29 +374,35 @@ textarea.form-control {
   top: 0;
   left: 0;
   right: 0;
-  height: 58px;
+  height: calc(56px + var(--safe-top));
   background: var(--navy-900);
   color: #FFFFFF;
   border-bottom: 2px solid var(--gold-500);
-  padding: 0 12px;
+  padding: var(--safe-top) calc(10px + var(--safe-right)) 0 calc(10px + var(--safe-left));
   align-items: center;
   justify-content: space-between;
+  gap: 6px;
   z-index: 50;
 }
 .mobile-brand {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 7px;
+  min-width: 0;
+  flex-shrink: 0;
 }
 .mobile-brand img {
-  width: 34px;
-  height: 34px;
-  border-radius: 8px;
+  width: 32px;
+  height: 32px;
+  border-radius: 7px;
+  object-fit: cover;
+  flex-shrink: 0;
 }
 .mobile-brand span {
   font-weight: 800;
-  letter-spacing: 1px;
-  font-size: 16px;
+  letter-spacing: 0.5px;
+  font-size: 15px;
+  white-space: nowrap;
 }
 .mobile-brand span em {
   font-style: normal;
@@ -400,7 +410,15 @@ textarea.form-control {
 }
 .mobile-header-actions {
   display: flex;
-  gap: 6px;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+.mobile-header .icon-btn {
+  padding: 6px 8px;
+  font-size: 11.5px;
+  line-height: 1.2;
+  white-space: nowrap;
 }
 .icon-btn {
   background: rgba(255, 255, 255, 0.1);
@@ -1069,13 +1087,13 @@ textarea.form-control {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 16px;
+  padding: calc(16px + var(--safe-top)) 14px calc(16px + var(--safe-bottom));
   z-index: 90;
 }
 .modal-box {
   width: 100%;
   max-width: 540px;
-  max-height: 88vh;
+  max-height: calc(100dvh - 32px - var(--safe-top) - var(--safe-bottom));
   overflow-y: auto;
   background: #FFFFFF;
   border-radius: var(--radius-md);
@@ -1102,7 +1120,7 @@ textarea.form-control {
 
 .toast {
   position: fixed;
-  bottom: 84px;
+  bottom: calc(84px + var(--safe-bottom));
   left: 50%;
   transform: translateX(-50%);
   background: var(--navy-900);
@@ -1143,7 +1161,7 @@ textarea.form-control {
   .main-content {
     margin-left: 0;
     width: 100%;
-    padding: 72px 14px 92px;
+    padding: calc(70px + var(--safe-top)) calc(14px + var(--safe-right)) calc(96px + var(--safe-bottom)) calc(14px + var(--safe-left));
   }
   .scale-row {
     grid-template-columns: 1fr;
