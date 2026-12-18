@@ -279,7 +279,7 @@
               </div>
             </div>
 
-            <div class="persona-train-box no-print">
+            <div id="personaTrainBox" class="persona-train-box no-print hidden">
               <div class="persona-train-head">
                 <span>✍️ 分身の精度を99%へ育てる「赤入れ学習」</span>
                 <span id="personaRuleCountBadge" class="os-pill os-pill-gold">学習ルール 0件</span>
@@ -977,7 +977,7 @@
           <textarea id="cfgPersonaNote" class="form-control" rows="3" placeholder="例：言い訳から入る部下には最初に『で、原因は誰にあると思ってる？』と聞く／本音はもう少し厳しめでOK など"></textarea>
           <div style="font-size:11.5px;color:var(--text-muted);margin-top:4px;">※空欄でも中井OS標準（99%再現モデル）で動作します。ここに追記すると最優先で反映されます。</div>
         </div>
-        <div class="form-group">
+        <div id="cfgPersonaRulesGroup" class="form-group hidden">
           <label>✍️ 赤入れ学習済みルール一覧（タップで削除可）</label>
           <div id="cfgPersonaRulesList" class="persona-rules-list"></div>
         </div>

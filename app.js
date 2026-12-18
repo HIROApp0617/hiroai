@@ -1936,7 +1936,26 @@
     });
   }
 
+  function isAdminSession() {
+    return Boolean(state.session && state.session.isAdmin);
+  }
+
+  function syncPersonaAdminVisibility() {
+    const admin = isAdminSession();
+    const trainBox = document.getElementById('personaTrainBox');
+    if (trainBox) trainBox.classList.toggle('hidden', !admin);
+    const rulesGroup = document.getElementById('cfgPersonaRulesGroup');
+    if (rulesGroup) rulesGroup.classList.toggle('hidden', !admin);
+    const noteEl = document.getElementById('cfgPersonaNote');
+    if (noteEl) {
+      const noteGroup = noteEl.closest('.form-group');
+      if (noteGroup) noteGroup.classList.toggle('hidden', !admin);
+    }
+  }
+
   function renderPersonaRulesUI() {
+    syncPersonaAdminVisibility();
+    const admin = isAdminSession();
     const rules = Array.isArray(state.vault.apiConfig && state.vault.apiConfig.personaRules)
       ? state.vault.apiConfig.personaRules
       : [];
@@ -1945,6 +1964,10 @@
 
     const listEl = document.getElementById('cfgPersonaRulesList');
     if (!listEl) return;
+    if (!admin) {
+      listEl.innerHTML = '';
+      return;
+    }
     if (rules.length === 0) {
       listEl.innerHTML = '<div style="font-size:12px;color:var(--text-muted);padding:6px 2px;">まだ赤入れ学習ルールはありません。回答画面の下から「俺ならこう言う」を1行登録すると自動で蓄積されます。</div>';
       return;
@@ -1957,6 +1980,10 @@
     `).join('');
     listEl.querySelectorAll('.persona-rule-del').forEach((btn) => {
       btn.addEventListener('click', async () => {
+        if (!isAdminSession()) {
+          showToast('赤入れ学習ルールの削除は管理者のみ可能です', 3000);
+          return;
+        }
         const i = Number(btn.dataset.ridx);
         if (!Array.isArray(state.vault.apiConfig.personaRules)) return;
         state.vault.apiConfig.personaRules.splice(i, 1);
@@ -1968,6 +1995,10 @@
   }
 
   async function addQuickPersonaRule(retryAfter) {
+    if (!isAdminSession()) {
+      showToast('赤入れ学習の登録は管理者（中井社長）のみ可能です', 3200);
+      return;
+    }
     const inp = document.getElementById('quickPersonaRuleInput');
     if (!inp) return;
     const text = inp.value.trim();
