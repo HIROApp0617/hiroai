@@ -1,5 +1,5 @@
 /**
- * HIRO AI v5.3 コアアプリケーションエンジン（本番セキュリティ・マルチデバイス完全同期版）
+ * HIRO AI v5.5 コアアプリケーションエンジン（本番セキュリティ・マルチデバイス完全同期版）
  * - ログイン認証：起動時は必ずログイン画面（ID＋パスワード／SHA-256ハッシュ照合）
  * - 管理者専用ロック：
  *     1) 赤ペン学習（赤入れ学習）：管理者のみ表示＆編集可（ルールは裏側で全社員の回答へ自動適用）
@@ -314,6 +314,7 @@
     tab: 'ai', // 'ai' | 'compare' | 'verify' | 'analyze' | 'report' | 'guide'(admin only)
     history: [],
     gatesChecked: {},
+    attendProgress: {},
     settings: {
       apiKey: '',
       workerUrl: '',
@@ -345,7 +346,8 @@
     idealVisionId: 'leader',
 
     // Guide Tab UI state (Admin Only)
-    guideFreq: 'all',
+    guideSubTab: 'howto', // 'howto' | 'attend' | 'compare'
+    guideFreq: 'never',
     guideRole: 'all',
 
     // Modals
@@ -417,6 +419,7 @@
 
     state.history = Array.isArray(ws.history) ? ws.history : [];
     state.gatesChecked = ws.gatesChecked || {};
+    state.attendProgress = ws.attendProgress || {};
     state.idealVisionId = ws.idealVisionId || 'leader';
     if (ws.model) state.settings.model = ws.model;
     saveJson(LS.WS_PREFIX + lid, ws);
@@ -460,6 +463,7 @@
     const ws = {
       history: state.history.slice(0, 30),
       gatesChecked: state.gatesChecked,
+      attendProgress: state.attendProgress,
       idealVisionId: state.idealVisionId,
       model: state.settings.model,
       updatedAt: nowStr(),
@@ -651,7 +655,7 @@
           <div class="ha-auth-brand">
             <img src="icon-192.png" alt="HIRO AI" class="ha-auth-logo">
             <div>
-              <h1 style="margin:0;font-size:22px;color:#0B1E3B;font-weight:900;">HIRO AI <span style="color:#C8A24A;font-size:13px;">v5.3</span></h1>
+              <h1 style="margin:0;font-size:22px;color:#0B1E3B;font-weight:900;">HIRO AI <span style="color:#C8A24A;font-size:13px;">v5.5</span></h1>
               <div class="ha-small" style="color:#5A6B82;">株式会社HIROes｜現場AI＆プロファイリング</div>
             </div>
           </div>
@@ -1141,17 +1145,173 @@
     `;
   }
 
-  function renderGuideTab() {
-    if (!canViewGuide()) {
-      return `<div class="ha-card" style="text-align:center;padding:30px 16px;">🔒 この画面は管理者専用です。</div>`;
-    }
-    const g = global.HIRO_AI_DATA.guide;
-    const filteredFreqs = g.frequencies.filter(f => {
-      if (state.guideFreq !== 'all' && f.id !== state.guideFreq) return false;
-      if (state.guideRole !== 'all' && !f.roles.includes(state.guideRole)) return false;
-      return true;
+  function getCourseStats(course) {
+    let total = 0;
+    let done = 0;
+    const weekDone = [];
+    course.weeks.forEach(w => {
+      const wTotal = w.tasks.length;
+      const wDone = w.tasks.filter(t => Boolean(state.attendProgress[t.id])).length;
+      total += wTotal;
+      done += wDone;
+      weekDone.push({ week: w.week, total: wTotal, done: wDone, complete: wDone === wTotal });
     });
+    return { total, done, complete: total > 0 && done === total, weekDone };
+  }
 
+  function renderAttendCourseBlock(course) {
+    const stats = getCourseStats(course);
+    const pct = stats.total ? Math.round((stats.done / stats.total) * 100) : 0;
+    const unit = course.unitLabel || 'Week';
+
+    const weeksHtml = course.weeks.map((w, idx) => {
+      const prevComplete = idx === 0 ? true : stats.weekDone[idx - 1].complete;
+      const ws = stats.weekDone[idx];
+      const unlocked = prevComplete || ws.done > 0;
+
+      if (!unlocked) {
+        return `
+          <div class="ha-week-card locked">
+            <div class="ha-week-head">
+              <div>
+                <span class="ha-pill" style="background:#E2E8F0;color:#475569;">🔒 ${esc(unit)} ${w.week}（前の${esc(unit)}完了で自動解放）</span>
+                <div style="font-weight:800;font-size:13.5px;color:#475569;margin-top:4px;">${esc(w.title)}</div>
+              </div>
+              <span class="ha-small" style="color:#64748B;font-weight:700;">0 / ${w.tasks.length}</span>
+            </div>
+            <div class="ha-small" style="color:#64748B;margin-top:4px;">${esc(w.desc)}</div>
+          </div>
+        `;
+      }
+
+      const tasksHtml = w.tasks.map(t => {
+        const ck = Boolean(state.attendProgress[t.id]);
+        return `
+          <label class="ha-attend-task ${ck ? 'checked' : ''}">
+            <input type="checkbox" data-act="toggle-attend" data-tid="${esc(t.id)}" data-cid="${esc(course.id)}" data-wk="${w.week}" ${ck ? 'checked' : ''}>
+            <span>${esc(t.text)}</span>
+          </label>
+        `;
+      }).join('');
+
+      return `
+        <div class="ha-week-card ${ws.complete ? 'done' : 'active'}">
+          <div class="ha-week-head">
+            <div>
+              <span class="ha-pill ${ws.complete ? 'ha-pill-gold' : 'ha-pill-navy'}">${ws.complete ? '✅ クリア済' : '🔥 進行中'}｜${esc(unit)} ${w.week}</span>
+              <div style="font-weight:800;font-size:14px;color:#0B1E3B;margin-top:4px;">${esc(w.title)}</div>
+            </div>
+            <span class="ha-pill ${ws.complete ? 'ha-pill-gold' : ''}">${ws.done} / ${ws.total}</span>
+          </div>
+          <div class="ha-small" style="color:#475569;margin:4px 0 8px;">${esc(w.desc)}</div>
+          <div style="display:grid;gap:6px;">${tasksHtml}</div>
+          <div style="margin-top:9px;display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+            <button type="button" class="ha-btn ha-btn-sm ha-btn-navy" data-act="quick-prompt" data-mode="${esc(w.tryMode)}" data-text="${esc(w.tryPrompt)}">🏗️ このお題を現場AIで試す</button>
+            <button type="button" class="ha-btn ha-btn-sm" data-act="copy-text" data-text="${esc(w.tryPrompt)}">📋 プロンプトコピー</button>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    const completeBanner = stats.complete
+      ? (course.nextCourseId ? `
+          <div class="ha-unlock-banner">
+            <div style="font-size:15px;font-weight:900;color:#0B1E3B;">🎉 ${esc(course.badge)} クリアおめでとうございます！</div>
+            <div class="ha-small" style="margin:4px 0 10px;">次のステップがアンロックされました。ボタンを押すと次のコースへ自動で切り替わります。</div>
+            <button type="button" class="ha-btn ha-btn-gold" style="width:100%;justify-content:center;padding:11px;" data-act="jump-course" data-course="${esc(course.nextCourseId)}">🚀 ${esc(course.nextLabel)} →</button>
+          </div>
+        ` : `
+          <div class="ha-unlock-banner master">
+            <div style="font-size:16px;font-weight:900;color:#0B1E3B;">🏆 全4段階完全制覇！中井OS「本来のAIの使い方」マスター到達！</div>
+            <div class="ha-small" style="margin-top:4px;">未経験ゼロから共創パートナー型×監督指示型×7ゲート検印×仕組み化・育成まで全工程をコンプリートしました。</div>
+          </div>
+        `)
+      : '';
+
+    return `
+      <div class="ha-attend-wrap">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;flex-wrap:wrap;">
+          <div>
+            <span class="ha-pill ha-pill-gold">${esc(course.badge)}</span>
+            <h3 style="margin:5px 0 3px;font-size:16px;color:#0B1E3B;">🎓 ${esc(course.title)}</h3>
+            <div class="ha-small" style="color:#475569;"><strong>到達ゴール：</strong>${esc(course.goal)}</div>
+          </div>
+          <button type="button" class="ha-btn ha-btn-sm" data-act="reset-course" data-cid="${esc(course.id)}">リセット</button>
+        </div>
+        <div class="ha-prog-wrap">
+          <div style="display:flex;justify-content:space-between;font-size:12px;font-weight:800;color:#0B1E3B;margin-bottom:4px;">
+            <span>コース進捗（チェックすると次の${esc(unit)}・次のSTAGEが自動で解放されます）</span>
+            <span>${stats.done} / ${stats.total}（${pct}%）</span>
+          </div>
+          <div class="ha-prog-track"><div class="ha-prog-fill" style="width:${pct}%;"></div></div>
+        </div>
+        <div style="display:grid;gap:9px;margin-top:10px;">${weeksHtml}</div>
+        ${completeBanner}
+      </div>
+    `;
+  }
+
+  function renderMasteryMatrix(courses) {
+    const allTotal = courses.reduce((s, c) => s + getCourseStats(c).total, 0);
+    const allDone = courses.reduce((s, c) => s + getCourseStats(c).done, 0);
+    const allPct = allTotal ? Math.round((allDone / allTotal) * 100) : 0;
+
+    const stageName = id => {
+      if (id === 'never') return '使ったことがない（完全未経験）';
+      if (id === 'monthly') return '月に数回（初心者）';
+      if (id === 'weekly') return '週に数回（中堅）';
+      return 'ほぼ毎日（統括）';
+    };
+
+    const rows = courses.map(c => {
+      const st = getCourseStats(c);
+      const isSelected = state.guideFreq === c.id;
+      const statusBadge = st.complete
+        ? '<span class="ha-pill ha-pill-gold">✅ 達成</span>'
+        : st.done > 0
+        ? `<span class="ha-pill ha-pill-navy">進行 ${st.done}/${st.total}</span>`
+        : `<span class="ha-pill">未着手 0/${st.total}</span>`;
+      return `
+        <tr class="${isSelected ? 'ha-matrix-active-row' : ''}" style="cursor:pointer;" data-act="jump-course" data-course="${esc(c.id)}">
+          <td>
+            <div style="font-weight:900;color:#0B1E3B;">STAGE ${c.stageNo}</div>
+            <div class="ha-small" style="font-weight:700;">${stageName(c.id)}</div>
+            <div style="margin-top:4px;">${statusBadge}</div>
+          </td>
+          <td>${esc(c.matrixSummary.w1)}</td>
+          <td>${esc(c.matrixSummary.w2)}</td>
+          <td>${esc(c.matrixSummary.w3)}</td>
+          <td><strong style="color:#065F46;">${esc(c.matrixSummary.result)}</strong></td>
+        </tr>
+      `;
+    }).join('');
+
+    return `
+      <div class="ha-card" id="haGuideMatrix">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+          <div class="ha-sec-title" style="margin:0;">🗺️ 中井式「本来のAIの使い方」到達マトリクス（STAGE 0〜3 全4段階）</div>
+          <span class="ha-pill ha-pill-gold">総合到達度：${allDone} / ${allTotal}（${allPct}%）</span>
+        </div>
+        <p class="ha-hint">完全未経験（STAGE 0）からでも、順番にチェックをクリアすると最終的に<strong>「AIを盲信せず、共創・逆質問・赤入れ・7ゲート検印・仕組み化で人間が責任を握る」中井OS本来の使い方</strong>へ到達します。各行タップで即コースへ切替できます。</p>
+        <div class="ha-table-wrap">
+          <table class="ha-table" style="min-width:680px;">
+            <thead>
+              <tr>
+                <th>スタート段階／頻度</th>
+                <th>Step 1 / Week 1</th>
+                <th>Step 2 / Week 2</th>
+                <th>Step 3 / Week 3</th>
+                <th>到達レベル（ゴール）</th>
+              </tr>
+            </thead>
+            <tbody>${rows}</tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderGuideHowtoSubtab(g) {
     const approachesHtml = g.approaches.map(ap => `
       <div class="ha-card ${ap.highlight ? 'ha-cocreate-hero' : ''}">
         <span class="ha-pill ${ap.highlight ? 'ha-pill-gold' : ''}">${ap.highlight ? '★ 指示が苦手でも作れるメインメソッド' : '実務スピード特化メソッド'}</span>
@@ -1179,54 +1339,7 @@
       </div>
     `).join('');
 
-    const freqsHtml = filteredFreqs.map(f => `
-      <div class="ha-freq-card">
-        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:4px;">
-          <span class="ha-pill ha-pill-navy">${esc(f.badge)}</span>
-          <strong style="color:#0B1E3B;font-size:14.5px;">${esc(f.label)}</strong>
-        </div>
-        <div class="ha-small"><strong>主な対象：</strong>${esc(f.targets)}</div>
-        <div class="ha-small"><strong>推奨ツール：</strong>${esc(f.tools)}</div>
-        <ul class="ha-ul">${f.scenes.map(s => `<li>${esc(s)}</li>`).join('')}</ul>
-        <div class="ha-alert-danger" style="margin-top:6px;"><strong>⚠️ 頻度特有の落とし穴：</strong>${esc(f.trap)}</div>
-        <div class="ha-alert-ok" style="margin-top:6px;">
-          <strong>✅ 本質へ繋ぐ監督チェックポイント：</strong>
-          <ul class="ha-ul">${f.rules.map(r => `<li>${esc(r)}</li>`).join('')}</ul>
-          <div class="ha-small" style="margin-top:4px;"><strong>⏱️ 標準ルーティン：</strong>${esc(f.routine)}</div>
-        </div>
-      </div>
-    `).join('');
-
     return `
-      <div class="ha-card">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
-          <div class="ha-sec-title" style="margin:0;">👑 管理者専用｜実践AI活用ガイド＆他社AI比較</div>
-          <button type="button" class="ha-btn ha-btn-sm ha-btn-gold" data-act="open-type100" data-mode="catalog">🧩 100タイプ図鑑を開く</button>
-        </div>
-        <p class="ha-hint">共創パートナー型・色んな使い方実例・課金タイミング・他社含む料金プラン7社＆用途別選定リストを1画面に集約しています。</p>
-        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">
-          <a href="#haGuideUsage" class="ha-pill ha-pill-gold" style="text-decoration:none;">👥 色んな使い方</a>
-          <a href="#haGuideBilling" class="ha-pill ha-pill-gold" style="text-decoration:none;">💳 課金タイミング</a>
-          <a href="#haGuidePricing" class="ha-pill ha-pill-gold" style="text-decoration:none;">💴 他社含む料金プラン</a>
-          <a href="#haGuideSelector" class="ha-pill ha-pill-gold" style="text-decoration:none;">🧭 用途別AI選定リスト</a>
-        </div>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-          <select class="ha-select" data-act="guide-filter" data-key="guideFreq">
-            <option value="all" ${state.guideFreq==='all'?'selected':''}>利用頻度：すべて</option>
-            <option value="daily" ${state.guideFreq==='daily'?'selected':''}>ほぼ毎日使う層</option>
-            <option value="weekly" ${state.guideFreq==='weekly'?'selected':''}>週に数回使う層</option>
-            <option value="monthly" ${state.guideFreq==='monthly'?'selected':''}>月に数回・スポット層</option>
-          </select>
-          <select class="ha-select" data-act="guide-filter" data-key="guideRole">
-            <option value="all" ${state.guideRole==='all'?'selected':''}>立場：すべて</option>
-            <option value="admin" ${state.guideRole==='admin'?'selected':''}>管理者・経営層</option>
-            <option value="field" ${state.guideRole==='field'?'selected':''}>現場代理人・施工管理・職長</option>
-            <option value="office" ${state.guideRole==='office'?'selected':''}>事務・積算・経理</option>
-            <option value="beginner" ${state.guideRole==='beginner'?'selected':''}>若手・初心者・職人</option>
-          </select>
-        </div>
-      </div>
-
       ${approachesHtml}
 
       <div class="ha-card" id="haGuideUsage">
@@ -1248,10 +1361,142 @@
       </div>
 
       <div class="ha-card">
-        <div class="ha-sec-title">🗓️ 利用頻度別・実践マトリクス＆ルーティン</div>
-        <div style="display:grid;gap:10px;">${freqsHtml || '<div class="ha-small">条件に一致するパターンがありません。</div>'}</div>
+        <div class="ha-sec-title">🚨 建設・経理実務のハルシネーション実例3選 ＆ HIROシリーズ連動</div>
+        <div style="display:grid;gap:8px;margin-bottom:10px;">
+          ${g.hallucinations.map(h => `
+            <div class="ha-alert-danger">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+                <strong>${esc(h.title)}</strong><span class="ha-pill ha-pill-navy">${esc(h.rank)}</span>
+              </div>
+              <div class="ha-small" style="margin-top:4px;">${esc(h.case)}</div>
+              <div class="ha-small" style="color:#065F46;font-weight:700;margin-top:4px;">▶ 阻止策：${esc(h.fix)}</div>
+            </div>
+          `).join('')}
+        </div>
+        <div style="display:grid;gap:8px;">
+          ${g.hiroSeries.map(hs => `
+            <div class="ha-step-row">
+              <div>
+                <div style="font-weight:800;font-size:13.5px;color:#0B1E3B;">${esc(hs.app)} <span class="ha-pill ha-pill-gold">${esc(hs.rule)}</span></div>
+                <div class="ha-small" style="margin-top:4px;">${esc(hs.detail)}</div>
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+    `;
+  }
+
+  function renderGuideAttendSubtab(g) {
+    const courses = g.attendCourses || [];
+    const roleGuides = g.roleGuides || {};
+    const curRole = roleGuides[state.guideRole] || roleGuides.all || { label: 'すべて', focus: '', firstAction: '' };
+
+    const filteredFreqs = g.frequencies.filter(f => {
+      if (state.guideFreq !== 'all' && f.id !== state.guideFreq) return false;
+      if (state.guideRole !== 'all' && !f.roles.includes(state.guideRole)) return false;
+      return true;
+    });
+
+    const selectedCourse = state.guideFreq !== 'all'
+      ? courses.find(c => c.id === state.guideFreq)
+      : null;
+
+    const freqCardsHtml = filteredFreqs.map(f => `
+      <div class="ha-freq-card">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;margin-bottom:4px;">
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+            <span class="ha-pill ha-pill-navy">${esc(f.badge)}</span>
+            <strong style="color:#0B1E3B;font-size:14.5px;">${esc(f.label)}</strong>
+          </div>
+          ${state.guideFreq === 'all' ? `<button type="button" class="ha-btn ha-btn-sm ha-btn-gold" data-act="jump-course" data-course="${esc(f.id)}">🎓 このコースを開く</button>` : ''}
+        </div>
+        <div class="ha-small"><strong>主な対象：</strong>${esc(f.targets)}</div>
+        <div class="ha-small"><strong>推奨ツール：</strong>${esc(f.tools)}</div>
+        <ul class="ha-ul">${f.scenes.map(s => `<li>${esc(s)}</li>`).join('')}</ul>
+        <div class="ha-alert-danger" style="margin-top:6px;"><strong>⚠️ この段階特有の落とし穴：</strong>${esc(f.trap)}</div>
+        <div class="ha-alert-ok" style="margin-top:6px;">
+          <strong>✅ 本質へ繋ぐ監督チェックポイント：</strong>
+          <ul class="ha-ul">${f.rules.map(r => `<li>${esc(r)}</li>`).join('')}</ul>
+          <div class="ha-small" style="margin-top:4px;"><strong>⏱️ 標準ルーティン：</strong>${esc(f.routine)}</div>
+        </div>
+      </div>
+    `).join('');
+
+    const shortLabel = id => {
+      if (id === 'never') return '完全未経験（導入1週間）';
+      if (id === 'monthly') return '月に数回（初心者3週間）';
+      if (id === 'weekly') return '週に数回（実務定着3週間）';
+      return 'ほぼ毎日（中井OSマスター）';
+    };
+
+    return `
+      <div class="ha-card">
+        <div class="ha-sec-title" style="margin-bottom:4px;">🎯 対象者の「今の頻度・立場」を選択</div>
+        <p class="ha-hint">プルダウンを切り替えると、すぐ下に該当アテンドコースと実践ルールが即座に切り替わります。</p>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+          <div>
+            <label class="ha-lbl" style="font-size:11px;margin-bottom:3px;">利用頻度（STAGE 0〜3切替）</label>
+            <select class="ha-select" data-act="guide-filter" data-key="guideFreq">
+              <option value="never" ${state.guideFreq==='never'?'selected':''}>STAGE 0：使ったことがない層（完全未経験）</option>
+              <option value="monthly" ${state.guideFreq==='monthly'?'selected':''}>STAGE 1：月に数回・スポット層（初心者）</option>
+              <option value="weekly" ${state.guideFreq==='weekly'?'selected':''}>STAGE 2：週に数回使う層（中堅）</option>
+              <option value="daily" ${state.guideFreq==='daily'?'selected':''}>STAGE 3：ほぼ毎日使う層（マスター）</option>
+              <option value="all" ${state.guideFreq==='all'?'selected':''}>すべて表示（4段階一覧）</option>
+            </select>
+          </div>
+          <div>
+            <label class="ha-lbl" style="font-size:11px;margin-bottom:3px;">立場（専用フォーカス切替）</label>
+            <select class="ha-select" data-act="guide-filter" data-key="guideRole">
+              <option value="all" ${state.guideRole==='all'?'selected':''}>立場：すべて</option>
+              <option value="admin" ${state.guideRole==='admin'?'selected':''}>管理者・経営層</option>
+              <option value="field" ${state.guideRole==='field'?'selected':''}>現場代理人・施工管理・職長</option>
+              <option value="office" ${state.guideRole==='office'?'selected':''}>事務・積算・経理</option>
+              <option value="beginner" ${state.guideRole==='beginner'?'selected':''}>若手・初心者・職人</option>
+            </select>
+          </div>
+        </div>
       </div>
 
+      <div class="ha-card ha-dynamic-result" id="haGuideDynamic">
+        <div class="ha-role-strip">
+          <div style="font-size:12px;font-weight:900;color:#0B1E3B;">👤 選択中の立場フォーカス：${esc(curRole.label)}</div>
+          <div class="ha-small" style="margin-top:2px;">${esc(curRole.focus)}</div>
+          <div class="ha-small" style="color:#92400E;font-weight:800;margin-top:3px;">▶ 最初の一手：${esc(curRole.firstAction)}</div>
+        </div>
+
+        ${selectedCourse ? `
+          ${renderAttendCourseBlock(selectedCourse)}
+          <div class="ha-divider"></div>
+          <div class="ha-sec-title">📋 この頻度層の運用ルール・落とし穴・標準ルーティン</div>
+          <div style="display:grid;gap:10px;">${freqCardsHtml || '<div class="ha-small">※選択した立場の標準対象外ですが、上のアテンドコースからそのまま実践できます。</div>'}</div>
+        ` : `
+          <div style="margin-top:10px;">
+            <div class="ha-sec-title" style="margin-bottom:6px;">🎓 頻度を選んで「ステップアップ・アテンドコース」を開始</div>
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:7px;margin-bottom:12px;">
+              ${courses.map(c => {
+                const st = getCourseStats(c);
+                return `
+                  <button type="button" class="ha-quick-item" style="border:1.5px solid #C8A24A;" data-act="jump-course" data-course="${esc(c.id)}">
+                    <div style="font-size:11px;color:#92400E;font-weight:900;">${esc(c.badge)}</div>
+                    <div style="font-size:13px;margin:2px 0;">${shortLabel(c.id)}</div>
+                    <div class="ha-small" style="color:#065F46;font-weight:800;">進捗：${st.done} / ${st.total} ${st.complete ? '✅クリア' : '→ 開く'}</div>
+                  </button>
+                `;
+              }).join('')}
+            </div>
+            <div class="ha-sec-title">🗓️ 利用頻度別・実践パターン一覧（${filteredFreqs.length}件表示中）</div>
+            <div style="display:grid;gap:10px;">${freqCardsHtml || '<div class="ha-small">条件に一致するパターンがありません。</div>'}</div>
+          </div>
+        `}
+      </div>
+
+      ${renderMasteryMatrix(courses)}
+    `;
+  }
+
+  function renderGuideCompareSubtab(g) {
+    return `
       <div class="ha-card" id="haGuideBilling">
         <div class="ha-sec-title">💳 AIの課金するタイミング（無料→有料切替・見直し基準）</div>
         <p class="ha-hint">「とりあえず課金」はムダ。明確な合図が出たタイミングで切り替えると、月1時間の時短で完全に元が取れます。</p>
@@ -1322,38 +1567,40 @@
           </table>
         </div>
       </div>
+    `;
+  }
 
-      <div class="ha-card">
-        <div class="ha-sec-title">🚨 建設・経理実務のハルシネーション実例3選 ＆ HIROシリーズ連動</div>
-        <div style="display:grid;gap:8px;margin-bottom:10px;">
-          ${g.hallucinations.map(h => `
-            <div class="ha-alert-danger">
-              <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
-                <strong>${esc(h.title)}</strong><span class="ha-pill ha-pill-navy">${esc(h.rank)}</span>
-              </div>
-              <div class="ha-small" style="margin-top:4px;">${esc(h.case)}</div>
-              <div class="ha-small" style="color:#065F46;font-weight:700;margin-top:4px;">▶ 阻止策：${esc(h.fix)}</div>
-            </div>
-          `).join('')}
+  function renderGuideTab() {
+    if (!canViewGuide()) {
+      return `<div class="ha-card" style="text-align:center;padding:30px 16px;">🔒 この画面は管理者専用です。</div>`;
+    }
+    const g = global.HIRO_AI_DATA.guide;
+    const sub = state.guideSubTab || 'howto';
+    let subHtml = '';
+    if (sub === 'howto') subHtml = renderGuideHowtoSubtab(g);
+    else if (sub === 'attend') subHtml = renderGuideAttendSubtab(g);
+    else subHtml = renderGuideCompareSubtab(g);
+
+    return `
+      <div class="ha-card" style="padding:12px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+          <div class="ha-sec-title" style="margin:0;">👑 管理者専用｜AIガイド＆育成ハブ</div>
+          <button type="button" class="ha-btn ha-btn-sm ha-btn-gold" data-act="open-type100" data-mode="catalog">🧩 100タイプ図鑑</button>
         </div>
-        <div style="display:grid;gap:8px;">
-          ${g.hiroSeries.map(hs => `
-            <div class="ha-step-row">
-              <div>
-                <div style="font-weight:800;font-size:13.5px;color:#0B1E3B;">${esc(hs.app)} <span class="ha-pill ha-pill-gold">${esc(hs.rule)}</span></div>
-                <div class="ha-small" style="margin-top:4px;">${esc(hs.detail)}</div>
-              </div>
-            </div>
-          `).join('')}
+        <div class="ha-subtabs">
+          <button type="button" class="ha-subtab ${sub === 'howto' ? 'active' : ''}" data-act="guide-subtab" data-sub="howto">
+            <span>📖</span><span>考え方・使い方</span>
+          </button>
+          <button type="button" class="ha-subtab ${sub === 'attend' ? 'active' : ''}" data-act="guide-subtab" data-sub="attend">
+            <span>🎓</span><span>育成＆マトリクス</span>
+          </button>
+          <button type="button" class="ha-subtab ${sub === 'compare' ? 'active' : ''}" data-act="guide-subtab" data-sub="compare">
+            <span>💴</span><span>AI比較・課金</span>
+          </button>
         </div>
       </div>
 
-      <div class="ha-card">
-        <div class="ha-sec-title">🚀 初心者・若手向け 3週間ステップ</div>
-        <div style="display:grid;gap:6px;">
-          ${g.onboarding3Weeks.map(w => `<div class="ha-step-row"><span class="ha-step-num">${esc(w.week)}</span><div class="ha-small">${esc(w.goal)}</div></div>`).join('')}
-        </div>
-      </div>
+      ${subHtml}
     `;
   }
 
@@ -1609,7 +1856,7 @@
           <div class="ha-brand">
             <img src="icon-192.png" alt="HIRO AI" class="ha-logo-img">
             <div>
-              <div class="ha-brand-name">HIRO AI <span class="ha-ver">v5.3</span></div>
+              <div class="ha-brand-name">HIRO AI <span class="ha-ver">v5.5</span></div>
               <div class="ha-user-chip">${admin ? '👑' : '👤'} ${esc(u.name)}</div>
             </div>
           </div>
@@ -1681,7 +1928,36 @@
     });
 
     root.querySelectorAll('[data-act="guide-filter"]').forEach(el => {
-      el.addEventListener('change', e => { state[el.getAttribute('data-key')] = e.target.value; render(); });
+      el.addEventListener('change', e => {
+        state[el.getAttribute('data-key')] = e.target.value;
+        render();
+      });
+    });
+
+    root.querySelectorAll('[data-act="toggle-attend"]').forEach(el => {
+      el.addEventListener('change', async e => {
+        const tid = el.getAttribute('data-tid');
+        const cid = el.getAttribute('data-cid');
+        const wk = Number(el.getAttribute('data-wk'));
+        state.attendProgress[tid] = e.target.checked;
+        await saveCurrentUserWorkspace();
+
+        // Check unlock celebration toast
+        const course = (global.HIRO_AI_DATA.guide.attendCourses || []).find(c => c.id === cid);
+        if (course && e.target.checked) {
+          const st = getCourseStats(course);
+          const wkObj = st.weekDone.find(x => x.week === wk);
+          if (st.complete) {
+            toast(course.nextCourseId
+              ? `🎉 ${course.badge} クリア！次のコースが解放されました！`
+              : '🏆 中井OS「本来のAIの使い方」完全マスター到達！');
+          } else if (wkObj && wkObj.complete && wk < course.weeks.length) {
+            const uLbl = course.unitLabel || 'Week';
+            toast(`🔓 ${uLbl} ${wk} 完了！${uLbl} ${wk + 1} が解放されました！`);
+          }
+        }
+        render();
+      });
     });
 
     const vSel = root.querySelector('[data-act="set-vision"]');
@@ -1787,6 +2063,7 @@
         state.diagResult = null;
         state.history = [];
         state.gatesChecked = {};
+        state.attendProgress = {};
         state.settings = { apiKey: '', workerUrl: '', model: 'gemini-2.5-flash', syncApiKeyInVault: true };
         state.tab = 'ai';
         toast('ログアウトしました');
@@ -2021,6 +2298,7 @@
         state.cmpLoading = false; render();
       } else if (act === 'reset-gates') {
         state.gatesChecked = {};
+        state.attendProgress = {};
         await saveCurrentUserWorkspace();
         render();
       } else if (act === 'copy-tpl') {
@@ -2037,6 +2315,26 @@
         }
       } else if (act === 'copy-text') {
         copyText(btn.getAttribute('data-text') || '', 'フレーズをコピーしました');
+      } else if (act === 'guide-subtab') {
+        state.guideSubTab = btn.getAttribute('data-sub') || 'howto';
+        window.scrollTo(0, 0);
+        render();
+      } else if (act === 'jump-course') {
+        const cid = btn.getAttribute('data-course') || 'never';
+        state.guideSubTab = 'attend';
+        state.guideFreq = cid;
+        render();
+        const dyn = document.getElementById('haGuideDynamic');
+        if (dyn) dyn.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      } else if (act === 'reset-course') {
+        const cid = btn.getAttribute('data-cid');
+        const course = (global.HIRO_AI_DATA.guide.attendCourses || []).find(c => c.id === cid);
+        if (!course) return;
+        if (!global.confirm('このコースのチェック進捗をリセットしますか？')) return;
+        course.weeks.forEach(w => w.tasks.forEach(t => { delete state.attendProgress[t.id]; }));
+        await saveCurrentUserWorkspace();
+        toast('進捗をリセットしました');
+        render();
       } else if (act === 'analyze-step') {
         state.analyzeStep = btn.getAttribute('data-step');
         window.scrollTo(0, 0);

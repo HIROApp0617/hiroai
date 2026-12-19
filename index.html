@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#0B1E3B">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <title>HIRO AI v5.3｜現場AI・100タイプ図鑑・実践ガイド</title>
+  <title>HIRO AI v5.5｜現場AI・100タイプ図鑑・実践ガイド</title>
   <link rel="manifest" href="manifest.json">
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
   <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
@@ -550,6 +550,144 @@
       color: #475569;
       line-height: 1.5;
     }
+
+    /* Attend 3-Week Step-Up Course & Mastery Matrix */
+    .ha-dynamic-result {
+      border: 2px solid var(--gold);
+      background: linear-gradient(180deg, #FFFDF7 0%, #FFFFFF 120px);
+    }
+    .ha-role-strip {
+      background: #F1F5FA;
+      border-left: 4px solid var(--navy);
+      border-radius: 10px;
+      padding: 9px 11px;
+      margin-bottom: 12px;
+    }
+    .ha-attend-wrap {
+      background: #FFFFFF;
+      border: 1.5px solid var(--border);
+      border-radius: 14px;
+      padding: 12px;
+    }
+    .ha-prog-wrap {
+      margin-top: 10px;
+      background: #F8FAFC;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 9px 10px;
+    }
+    .ha-prog-track {
+      height: 10px;
+      background: #E2E8F0;
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    .ha-prog-fill {
+      height: 100%;
+      background: linear-gradient(90deg, var(--navy) 0%, var(--gold) 100%);
+      border-radius: 999px;
+      transition: width 0.25s ease;
+    }
+    .ha-week-card {
+      border: 1.5px solid var(--border);
+      border-radius: 12px;
+      padding: 11px;
+      background: #FAFBFD;
+    }
+    .ha-week-card.active {
+      border-color: var(--navy);
+      background: #FFFFFF;
+      box-shadow: 0 3px 12px rgba(11, 30, 59, 0.07);
+    }
+    .ha-week-card.done {
+      border-color: #6EE7B7;
+      background: #F0FDF4;
+    }
+    .ha-week-card.locked {
+      border-style: dashed;
+      background: #F1F5F9;
+      opacity: 0.85;
+    }
+    .ha-week-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 8px;
+    }
+    .ha-attend-task {
+      display: flex;
+      align-items: flex-start;
+      gap: 9px;
+      padding: 8px 10px;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      background: #FFFFFF;
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--text);
+      cursor: pointer;
+    }
+    .ha-attend-task.checked {
+      background: #ECFDF5;
+      border-color: #6EE7B7;
+      color: #065F46;
+      text-decoration: line-through;
+    }
+    .ha-attend-task input {
+      width: 18px;
+      height: 18px;
+      margin-top: 1px;
+      accent-color: var(--navy);
+      flex-shrink: 0;
+    }
+    .ha-unlock-banner {
+      margin-top: 12px;
+      padding: 13px;
+      border-radius: 12px;
+      background: linear-gradient(135deg, #FFF8E1 0%, #FEF3C7 100%);
+      border: 2px solid var(--gold);
+    }
+    .ha-unlock-banner.master {
+      background: linear-gradient(135deg, #ECFDF5 0%, #FFF8E1 100%);
+      border-color: #059669;
+    }
+    .ha-matrix-active-row {
+      background: #FFF9E6 !important;
+      outline: 2px solid var(--gold);
+      outline-offset: -2px;
+    }
+
+    /* 3-Split Guide Subtabs */
+    .ha-subtabs {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+      background: #EEF2F7;
+      padding: 5px;
+      border-radius: 12px;
+    }
+    .ha-subtab {
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      font-size: 11.5px;
+      font-weight: 800;
+      padding: 9px 4px;
+      border-radius: 9px;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+      line-height: 1.25;
+      transition: all 0.15s ease;
+    }
+    .ha-subtab.active {
+      background: var(--navy);
+      color: var(--gold2);
+      box-shadow: 0 3px 10px rgba(11, 30, 59, 0.22);
+    }
   </style>
 </head>
 <body>
@@ -560,7 +698,7 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-database-compat.js"></script>
   <script src="firebase-config.js" onerror="window.__hiroNoFirebaseConfig=true"></script>
 
-  <!-- HIRO AI v5.3 Modules -->
+  <!-- HIRO AI v5.5 Modules -->
   <script src="app-data.js"></script>
   <script src="type100-data.js"></script>
   <script src="type100-catalog.js"></script>
