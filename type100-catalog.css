@@ -1,0 +1,707 @@
+/* HIRO AI - 100タイプ図鑑＆マトリクスUI (HIROシリーズ統一：ネイビー×ゴールド×白) */
+:root {
+  --ht-navy: #0B1E3B;
+  --ht-navy-2: #132B52;
+  --ht-navy-soft: #1E3A6E;
+  --ht-gold: #C8A24A;
+  --ht-gold-light: #F6ECD1;
+  --ht-gold-bright: #E2BE68;
+  --ht-bg: #F4F6FA;
+  --ht-white: #FFFFFF;
+  --ht-text: #142136;
+  --ht-muted: #5A6B82;
+  --ht-border: #DCE3EE;
+  --ht-danger: #B91C1C;
+  --ht-danger-bg: #FEF2F2;
+  --ht-warn: #B45309;
+  --ht-warn-bg: #FFFBEB;
+  --ht-ok: #047857;
+  --ht-ok-bg: #ECFDF5;
+  --ht-radius: 14px;
+  --ht-shadow: 0 6px 20px rgba(11, 30, 59, 0.08);
+}
+
+.hiro-t100-root {
+  font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic", "Noto Sans JP", sans-serif;
+  color: var(--ht-text);
+  background: var(--ht-bg);
+  box-sizing: border-box;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+}
+.hiro-t100-root *, .hiro-t100-root *::before, .hiro-t100-root *::after {
+  box-sizing: border-box;
+}
+
+/* Header & Summary Strip */
+.hiro-t100-topbar {
+  background: linear-gradient(135deg, var(--ht-navy) 0%, var(--ht-navy-2) 100%);
+  color: var(--ht-white);
+  padding: 18px 16px 14px;
+  border-bottom: 3px solid var(--ht-gold);
+}
+.hiro-t100-topbar-inner {
+  max-width: 1200px;
+  margin: 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.hiro-t100-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.hiro-t100-emblem {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: rgba(200, 162, 74, 0.16);
+  border: 1.5px solid var(--ht-gold);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 800;
+  color: var(--ht-gold-bright);
+  font-size: 14px;
+  flex-shrink: 0;
+}
+.hiro-t100-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+.hiro-t100-subtitle {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: #CBD5E1;
+}
+.hiro-t100-top-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.hiro-t100-btn {
+  appearance: none;
+  border: 1px solid var(--ht-border);
+  background: var(--ht-white);
+  color: var(--ht-navy);
+  font-size: 13px;
+  font-weight: 700;
+  padding: 8px 13px;
+  border-radius: 10px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: all 0.15s ease;
+}
+.hiro-t100-btn:hover { background: #EDF2F8; }
+.hiro-t100-btn:active { transform: scale(0.98); }
+.hiro-t100-btn-gold {
+  background: var(--ht-gold);
+  border-color: var(--ht-gold);
+  color: var(--ht-navy);
+}
+.hiro-t100-btn-gold:hover { background: var(--ht-gold-bright); }
+.hiro-t100-btn-navy {
+  background: var(--ht-navy);
+  border-color: var(--ht-navy);
+  color: var(--ht-white);
+}
+.hiro-t100-btn-navy:hover { background: var(--ht-navy-soft); }
+.hiro-t100-btn-ghost {
+  background: rgba(255,255,255,0.1);
+  border-color: rgba(200, 162, 74, 0.55);
+  color: var(--ht-white);
+}
+.hiro-t100-btn-ghost:hover { background: rgba(255,255,255,0.2); }
+
+/* Main Container */
+.hiro-t100-body {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 14px 12px 90px;
+}
+
+/* My Type Banner */
+.hiro-t100-mybanner {
+  background: linear-gradient(90deg, #FFFDF5 0%, #FFF7E0 100%);
+  border: 1.5px solid var(--ht-gold);
+  border-radius: var(--ht-radius);
+  padding: 12px 14px;
+  margin-bottom: 14px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.hiro-t100-mybanner-badge {
+  display: inline-block;
+  background: var(--ht-navy);
+  color: var(--ht-gold-bright);
+  font-size: 11px;
+  font-weight: 800;
+  padding: 3px 8px;
+  border-radius: 6px;
+  margin-right: 6px;
+}
+
+/* Mode Tabs */
+.hiro-t100-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  background: var(--ht-white);
+  padding: 6px;
+  border-radius: 14px;
+  border: 1px solid var(--ht-border);
+  box-shadow: var(--ht-shadow);
+  margin-bottom: 12px;
+}
+.hiro-t100-tab {
+  border: none;
+  background: transparent;
+  color: var(--ht-muted);
+  font-size: 13px;
+  font-weight: 800;
+  padding: 10px 8px;
+  border-radius: 10px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
+.hiro-t100-tab.active {
+  background: var(--ht-navy);
+  color: var(--ht-gold-bright);
+  box-shadow: 0 3px 10px rgba(11, 30, 59, 0.2);
+}
+
+/* Filter Panel */
+.hiro-t100-filters {
+  background: var(--ht-white);
+  border: 1px solid var(--ht-border);
+  border-radius: var(--ht-radius);
+  padding: 12px;
+  margin-bottom: 14px;
+  box-shadow: var(--ht-shadow);
+}
+.hiro-t100-search-row {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.hiro-t100-search {
+  flex: 1;
+  min-width: 0;
+  padding: 10px 12px;
+  font-size: 14px;
+  border: 1.5px solid var(--ht-border);
+  border-radius: 10px;
+  background: #FAFBFD;
+  color: var(--ht-text);
+}
+.hiro-t100-search:focus {
+  outline: none;
+  border-color: var(--ht-gold);
+  background: var(--ht-white);
+}
+.hiro-t100-filter-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+@media (min-width: 768px) {
+  .hiro-t100-filter-grid {
+    grid-template-columns: repeat(4, 1fr);
+  }
+}
+.hiro-t100-select {
+  width: 100%;
+  padding: 8px 10px;
+  font-size: 12.5px;
+  font-weight: 600;
+  border: 1px solid var(--ht-border);
+  border-radius: 9px;
+  background: var(--ht-white);
+  color: var(--ht-text);
+}
+.hiro-t100-filter-meta {
+  margin-top: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--ht-muted);
+}
+.hiro-t100-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.hiro-t100-chip {
+  border: 1px solid var(--ht-border);
+  background: #F8FAFC;
+  color: var(--ht-text);
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 5px 10px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.hiro-t100-chip.active {
+  background: var(--ht-navy);
+  color: var(--ht-gold-bright);
+  border-color: var(--ht-navy);
+}
+
+/* Catalog Card Grid */
+.hiro-t100-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+}
+@media (min-width: 640px) {
+  .hiro-t100-grid { grid-template-columns: repeat(2, 1fr); }
+}
+@media (min-width: 1024px) {
+  .hiro-t100-grid { grid-template-columns: repeat(3, 1fr); }
+}
+.hiro-t100-card {
+  background: var(--ht-white);
+  border: 1px solid var(--ht-border);
+  border-radius: var(--ht-radius);
+  padding: 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  cursor: pointer;
+  transition: transform 0.14s ease, box-shadow 0.14s ease, border-color 0.14s ease;
+  position: relative;
+}
+.hiro-t100-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 24px rgba(11, 30, 59, 0.11);
+  border-color: var(--ht-gold);
+}
+.hiro-t100-card.is-mine {
+  border: 2px solid var(--ht-gold);
+  background: linear-gradient(180deg, #FFFDF7 0%, #FFFFFF 42%);
+}
+.hiro-t100-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.hiro-t100-id {
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  background: var(--ht-navy);
+  color: var(--ht-gold-bright);
+  padding: 3px 8px;
+  border-radius: 6px;
+}
+.hiro-t100-parent-pill {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 6px;
+  border: 1px solid currentColor;
+}
+.hiro-t100-card-name {
+  margin: 0;
+  font-size: 15.5px;
+  font-weight: 800;
+  color: var(--ht-navy);
+  line-height: 1.35;
+}
+.hiro-t100-card-tag {
+  margin: 0;
+  font-size: 12px;
+  color: var(--ht-muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.hiro-t100-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.hiro-t100-badge {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 7px;
+  border-radius: 6px;
+  background: #F1F5F9;
+  color: #334155;
+}
+.hiro-t100-badge.style-cocreate { background: #ECFDF5; color: #065F46; }
+.hiro-t100-badge.style-direct { background: #EFF6FF; color: #1E40AF; }
+.hiro-t100-badge.style-hybrid { background: #FFF8E6; color: #92400E; }
+.hiro-t100-badge.risk-high { background: var(--ht-danger-bg); color: var(--ht-danger); }
+.hiro-t100-badge.risk-medium { background: var(--ht-warn-bg); color: var(--ht-warn); }
+.hiro-t100-badge.risk-low { background: var(--ht-ok-bg); color: var(--ht-ok); }
+
+.hiro-t100-trap-preview {
+  font-size: 11.5px;
+  background: #FFF7F7;
+  border-left: 3px solid var(--ht-danger);
+  padding: 6px 8px;
+  border-radius: 6px;
+  color: #7F1D1D;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.hiro-t100-card-foot {
+  margin-top: auto;
+  padding-top: 6px;
+  border-top: 1px dashed var(--ht-border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11.5px;
+}
+.hiro-t100-mini-btn {
+  border: 1px solid var(--ht-border);
+  background: var(--ht-white);
+  color: var(--ht-navy);
+  font-size: 11px;
+  font-weight: 700;
+  padding: 4px 8px;
+  border-radius: 7px;
+  cursor: pointer;
+}
+.hiro-t100-mini-btn.active {
+  background: var(--ht-gold);
+  border-color: var(--ht-gold);
+  color: var(--ht-navy);
+}
+
+/* 10x10 Matrix View */
+.hiro-t100-matrix-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  background: var(--ht-white);
+  border: 1px solid var(--ht-border);
+  border-radius: var(--ht-radius);
+  padding: 10px 12px;
+  margin-bottom: 10px;
+}
+.hiro-t100-matrix-scroll {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  background: var(--ht-white);
+  border: 1px solid var(--ht-border);
+  border-radius: var(--ht-radius);
+  box-shadow: var(--ht-shadow);
+}
+.hiro-t100-matrix-table {
+  width: 100%;
+  min-width: 980px;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 11.5px;
+}
+.hiro-t100-matrix-table th,
+.hiro-t100-matrix-table td {
+  border-right: 1px solid var(--ht-border);
+  border-bottom: 1px solid var(--ht-border);
+  padding: 6px;
+  vertical-align: top;
+}
+.hiro-t100-matrix-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background: var(--ht-navy);
+  color: var(--ht-white);
+  text-align: center;
+  font-weight: 800;
+  padding: 8px 5px;
+}
+.hiro-t100-matrix-table thead th.corner {
+  left: 0;
+  z-index: 5;
+  background: #071428;
+  color: var(--ht-gold-bright);
+  min-width: 112px;
+}
+.hiro-t100-matrix-table tbody th.rowhead {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  background: #F8FAFD;
+  color: var(--ht-navy);
+  text-align: left;
+  min-width: 112px;
+  font-weight: 800;
+  border-right: 2px solid var(--ht-navy);
+}
+.hiro-t100-cell {
+  cursor: pointer;
+  min-width: 88px;
+  transition: all 0.12s ease;
+  background: var(--ht-white);
+}
+.hiro-t100-cell:hover {
+  outline: 2px solid var(--ht-navy);
+  outline-offset: -2px;
+  z-index: 1;
+}
+.hiro-t100-cell.is-mine {
+  outline: 3px solid var(--ht-gold);
+  outline-offset: -3px;
+  background: #FFF9E5 !important;
+}
+.hiro-t100-cell.hm-risk-high { background: #FFF1F2; }
+.hiro-t100-cell.hm-risk-medium { background: #FFFBEB; }
+.hiro-t100-cell.hm-risk-low { background: #F0FDF4; }
+.hiro-t100-cell.hm-style-cocreate { background: #ECFDF5; }
+.hiro-t100-cell.hm-style-direct { background: #EFF6FF; }
+.hiro-t100-cell.hm-style-hybrid { background: #FFF8E6; }
+.hiro-t100-cell.hm-freq-daily { background: #EFF6FF; }
+.hiro-t100-cell.hm-freq-weekly { background: #FFFBEB; }
+.hiro-t100-cell.hm-freq-monthly { background: #F5F3FF; }
+
+.hiro-t100-cell-id {
+  font-size: 10px;
+  font-weight: 900;
+  color: var(--ht-navy);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.hiro-t100-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  display: inline-block;
+}
+.hiro-t100-dot.high { background: var(--ht-danger); }
+.hiro-t100-dot.medium { background: #D97706; }
+.hiro-t100-dot.low { background: #059669; }
+.hiro-t100-cell-name {
+  margin-top: 3px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ht-text);
+  line-height: 1.3;
+}
+
+/* Compare View */
+.hiro-t100-compare-empty {
+  background: var(--ht-white);
+  border: 1.5px dashed var(--ht-gold);
+  border-radius: var(--ht-radius);
+  padding: 28px 16px;
+  text-align: center;
+  color: var(--ht-muted);
+}
+.hiro-t100-compare-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
+}
+@media (min-width: 768px) {
+  .hiro-t100-compare-grid {
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  }
+}
+.hiro-t100-compare-col {
+  background: var(--ht-white);
+  border: 1.5px solid var(--ht-border);
+  border-radius: var(--ht-radius);
+  padding: 14px;
+  box-shadow: var(--ht-shadow);
+}
+
+/* Detail Modal */
+.hiro-t100-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(7, 20, 40, 0.72);
+  backdrop-filter: blur(3px);
+  z-index: 99990;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0;
+}
+@media (min-width: 768px) {
+  .hiro-t100-modal-backdrop {
+    align-items: center;
+    padding: 20px;
+  }
+}
+.hiro-t100-modal {
+  background: var(--ht-white);
+  width: 100%;
+  max-width: 780px;
+  max-height: 92vh;
+  border-radius: 20px 20px 0 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
+}
+@media (min-width: 768px) {
+  .hiro-t100-modal { border-radius: 18px; max-height: 88vh; }
+}
+.hiro-t100-modal-head {
+  background: linear-gradient(135deg, var(--ht-navy) 0%, var(--ht-navy-2) 100%);
+  color: var(--ht-white);
+  padding: 16px 18px;
+  border-bottom: 3px solid var(--ht-gold);
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+}
+.hiro-t100-modal-body {
+  padding: 16px;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  flex: 1;
+}
+.hiro-t100-modal-foot {
+  padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--ht-border);
+  background: #F8FAFC;
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
+}
+.hiro-t100-section {
+  background: #FAFBFD;
+  border: 1px solid var(--ht-border);
+  border-radius: 12px;
+  padding: 12px 13px;
+  margin-bottom: 12px;
+}
+.hiro-t100-section h4 {
+  margin: 0 0 6px;
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--ht-navy);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.hiro-t100-section p, .hiro-t100-section li {
+  font-size: 13px;
+  margin: 4px 0;
+}
+.hiro-t100-section ul {
+  margin: 4px 0;
+  padding-left: 18px;
+}
+.hiro-t100-box-danger {
+  background: var(--ht-danger-bg);
+  border: 1.5px solid #FCA5A5;
+}
+.hiro-t100-box-danger h4 { color: var(--ht-danger); }
+.hiro-t100-box-warn {
+  background: var(--ht-warn-bg);
+  border: 1.5px solid #FCD34D;
+}
+.hiro-t100-box-warn h4 { color: var(--ht-warn); }
+.hiro-t100-box-ok {
+  background: var(--ht-ok-bg);
+  border: 1.5px solid #6EE7B7;
+}
+.hiro-t100-box-ok h4 { color: var(--ht-ok); }
+.hiro-t100-prompt-box {
+  background: #0F172A;
+  color: #F8FAFC;
+  padding: 12px;
+  border-radius: 10px;
+  font-size: 12.5px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+  border: 1px solid var(--ht-gold);
+}
+.hiro-t100-radar-wrap {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
+  align-items: center;
+}
+@media (min-width: 600px) {
+  .hiro-t100-radar-wrap { grid-template-columns: 230px 1fr; }
+}
+.hiro-t100-axis-bar-row {
+  margin-bottom: 6px;
+}
+.hiro-t100-axis-bar-lbl {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11.5px;
+  font-weight: 700;
+  margin-bottom: 2px;
+}
+.hiro-t100-axis-track {
+  height: 7px;
+  background: #E2E8F0;
+  border-radius: 99px;
+  overflow: hidden;
+}
+.hiro-t100-axis-fill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--ht-navy) 0%, var(--ht-gold) 100%);
+  border-radius: 99px;
+}
+.hiro-t100-note-area {
+  width: 100%;
+  min-height: 68px;
+  padding: 9px;
+  border: 1px solid var(--ht-border);
+  border-radius: 9px;
+  font-size: 13px;
+  font-family: inherit;
+}
+
+/* Fullscreen Modal Wrapper (for integrating into existing HIRO AI index.html) */
+.hiro-t100-shell-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 99980;
+  background: var(--ht-bg);
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Toast */
+.hiro-t100-toast {
+  position: fixed;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--ht-navy);
+  color: var(--ht-gold-bright);
+  border: 1.5px solid var(--ht-gold);
+  padding: 10px 18px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 800;
+  z-index: 99999;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.3);
+}

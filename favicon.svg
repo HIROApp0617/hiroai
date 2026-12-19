@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <rect width="128" height="128" rx="26" fill="#0B1727"/>
+  <rect x="9" y="9" width="110" height="110" rx="20" fill="none" stroke="#C8A24A" stroke-width="4"/>
+  <polygon points="64,22 72,48 98,56 72,64 64,90 56,64 30,56 56,48" fill="#FFFFFF"/>
+  <polygon points="90,26 93,34 101,37 93,40 90,48 87,40 79,37 87,34" fill="#E6C46D"/>
+  <text x="64" y="110" text-anchor="middle" font-family="Arial,sans-serif" font-weight="900" font-size="19" fill="#E6C46D">HIRO</text>
+</svg>

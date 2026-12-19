@@ -1,0 +1,25 @@
+{
+  "name": "HIRO AI v5.3｜現場AI・管理者専用100タイプ図鑑＆ガイド",
+  "short_name": "HIRO AI",
+  "description": "株式会社HIROes 中井OS準拠 現場AI・共創パートナー型ガイド・全100タイプ図鑑＆自己分析プロファイリングPWA",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0B1727",
+  "theme_color": "#0B1727",
+  "lang": "ja",
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

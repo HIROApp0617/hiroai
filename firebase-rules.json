@@ -1,0 +1,37 @@
+{
+  "rules": {
+    "hiro_ai_v5": {
+      "personaRules": {
+        ".read": true,
+        ".write": true
+      },
+      "users": {
+        "$loginId": {
+          ".read": true,
+          ".write": true
+        },
+        ".read": true,
+        ".write": true
+      },
+      "userWorkspaces": {
+        "$loginId": {
+          ".read": true,
+          ".write": true
+        }
+      },
+      "privateVaults": {
+        "$loginId": {
+          ".read": true,
+          ".write": true
+        }
+      },
+      "adminSummaries": {
+        "$loginId": {
+          ".read": true,
+          ".write": true
+        },
+        ".read": true
+      }
+    }
+  }
+}
