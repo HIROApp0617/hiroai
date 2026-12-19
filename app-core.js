@@ -1,5 +1,5 @@
 /**
- * HIRO AI v5.9 コアアプリケーションエンジン（本番セキュリティ・マルチデバイス完全同期版）
+ * HIRO AI v6.0 コアアプリケーションエンジン（本番セキュリティ・マルチデバイス完全同期版）
  * - ログイン認証：起動時は必ずログイン画面（ID＋パスワード／SHA-256ハッシュ照合）
  * - 管理者専用ロック：
  *     1) 赤ペン学習（赤入れ学習）：管理者のみ表示＆編集可（ルールは裏側で全社員の回答へ自動適用）
@@ -35,6 +35,7 @@
     VAULT_PREFIX: 'hiro_ai_v52_vault_',
     SUMMARIES: 'hiro_ai_v52_admin_summaries',
     SHARED_AI: 'hiro_ai_v56_shared_ai',
+    INCIDENTS: 'hiro_ai_v60_incidents',
   };
 
   function loadJson(key, fb) {
@@ -327,6 +328,213 @@
     { id: 'r2', text: '資料にない前提は絶対に推測で埋めず『要確認』と明記し、現場実態を踏まえた引き算の判断を提示する。', createdAt: '2026/12/18', author: '管理者' },
   ];
 
+  const DEFAULT_INCIDENTS = [
+    { id: 'inc1', title: '足場・高所作業・第三者飛散災害リスク', keys: '足場,高所,墜落,落下,第三者,通行,居住,団地,飛散,メッシュ,壁つなぎ', level: 'high',
+      advice: '居住中団地では第三者動線の完全分離・防護棚（朝顔）設置・工具落下防止紐が必須。強風予報（10m/s以上）時はメッシュシート事前絞り込みと壁つなぎ全数点検・写真記録を義務化せよ。' },
+    { id: 'inc2', title: '積算「材工別・人工出し」による原価割れ・責任曖昧化', keys: '見積,積算,単価,追加,請求,人工,材工,下請,変更,原価,予算', level: 'high',
+      advice: '原則「材工共」の複合単価ベースで整理し、数量根拠・図面変更指示書・2026年取適法（書面交付・協議記録）を必ず揃える。口頭約束や人工出し丸投げは厳禁。' },
+    { id: 'inc3', title: '塗装・防水改修の下地不良・乾燥不足による膨れ/漏水', keys: '防水,塗装,下地,クラック,雨,乾燥,含水,シーリング,外壁,改修,漏水', level: 'high',
+      advice: '雨天後の下地含水率未測定での強行施工は厳禁。下地劣化の数量増減は施工前に必ず黒板付き写真・マーキングで監理員（UR等）の確認・承諾書面を取得せよ。' },
+    { id: 'inc4', title: '図面・特記仕様書と現場施工の齟齬（確認申請・法令不整合）', keys: '図面,仕様,赤入れ,変更,法令,確認申請,耐震,構造,UR,役所,指示書', level: 'high',
+      advice: '口頭・思い込みでの変更は手戻り・法令違反の最大原因。元図面・特記仕様書・役所指示書を必ず「比較」タブの1対1照合＆安全リスク診断へ通すこと。' },
+    { id: 'inc5', title: '工程遅延・4週8休不整合・天候順延バッファ不足', keys: '工程,遅延,遅れ,工期,天候,雨天,4週8休,段取り,間に合', level: 'mid',
+      advice: 'クリティカルパスと天候順延バッファを毎週見直し、遅れの兆候が1日でも見えた時点で協力業者と挽回策・責任分担を文書合意すること。' },
+    { id: 'inc6', title: '部下・協力業者への丸投げ（「任せたつもり」トラブル）', keys: '任せ,部下,若手,確認,報告,指示,連絡,業者,教育,指導', level: 'mid',
+      advice: '「言ったはず」「任せた」は管理放棄。責任と権限の境界を明確にし、完了条件・提出期限・確認エビデンス（写真/書面）をセットで指示せよ。' },
+    { id: 'inc7', title: '近隣・居住者クレーム（騒音・臭気・洗濯物・駐車）', keys: '近隣,住民,居住者,クレーム,騒音,臭い,洗濯,案内,周知,掲示', level: 'mid',
+      advice: 'クレームの8割は事前周知不足と初動の遅れ。影響工程の3〜7日前周知、当日朝礼マナー徹底、発生時は即一次謝罪＋事実確認＋監理報告で動くこと。' },
+  ];
+
+  const VERIFY_COND_OPTIONS = [
+    '居住中団地・第三者通行あり',
+    '高所・足場作業あり',
+    'UR・公共仕様厳格',
+    '工期逼迫・天候影響大',
+    '複数下請・責任境界注意',
+    '狭小・搬入制約あり',
+    '予算厳格・材工共確認',
+  ];
+
+  function scanSiteRisks(text) {
+    const q = String(text || '').trim();
+    if (!q) return [];
+    const hits = [];
+    (state.incidents || []).forEach(inc => {
+      const keys = String(inc.keys || '').split(/[,、\s]+/).filter(Boolean);
+      const matched = keys.filter(k => q.includes(k));
+      if (matched.length > 0) hits.push({ inc, matched });
+    });
+    return hits;
+  }
+
+  function renderLiveRiskHtml(text) {
+    const hits = scanSiteRisks(text);
+    if (!hits.length) return '';
+    return hits.map(h => `
+      <div class="ha-risk-banner ${h.inc.level === 'high' ? '' : 'warn'}">
+        <div style="font-weight:900;margin-bottom:3px;">⚠️ 事前リスク警告【${h.inc.level === 'high' ? '重大リスク' : '注意リスク'}】：${esc(h.inc.title)}</div>
+        <div><strong>検知ワード：</strong>${esc(h.matched.join(' / '))}<br><strong>過去事例に基づく必須対策：</strong>${esc(h.inc.advice)}</div>
+      </div>
+    `).join('');
+  }
+
+  function runLocal1to1Compare(src, tgt) {
+    const srcLines = String(src || '').split(/\n+/).map(s => s.trim()).filter(Boolean);
+    const tgtLines = String(tgt || '').split(/\n+/).map(s => s.trim()).filter(Boolean);
+    const tgtFull = String(tgt || '');
+    const items = [];
+    let okCount = 0, warnCount = 0, missCount = 0;
+
+    srcLines.forEach((line, idx) => {
+      if (line.startsWith('【') && line.endsWith('】')) return;
+      const nums = line.match(/\d+(\.\d+)?(mm|m|cm|%|円|日|類|週|休)?/g) || [];
+      const keywords = line.replace(/[0-9０-９\.、。（）\(\)\[\]・：:]/g, ' ').split(/\s+/).filter(w => w.length >= 2);
+      const bestTgt = tgtLines[idx] || tgtFull;
+
+      let numMismatch = false;
+      nums.forEach(n => { if (n.length >= 2 && !tgtFull.includes(n)) numMismatch = true; });
+      let kwHit = 0;
+      keywords.forEach(k => { if (tgtFull.includes(k.slice(0, Math.min(k.length, 4)))) kwHit++; });
+      const ratio = keywords.length ? kwHit / keywords.length : 1;
+
+      let status = 'ok', note = '指示内容が概ね反映されています。';
+      if (numMismatch || ratio < 0.45) {
+        status = 'miss'; missCount++;
+        note = numMismatch ? '数値・基準値（寸法・間隔・規格等）の未反映または改変を検出しました！' : '元指示の重要要件が修正後に抜け落ちている、または別内容へすり替わっています。';
+      } else if (ratio < 0.8 || bestTgt.includes('適宜') || bestTgt.includes('一式') || bestTgt.includes('カラーコーン')) {
+        status = 'warn'; warnCount++;
+        note = '表現が曖昧化・簡略化されており、意図とズレた変更の恐れがあります。';
+      } else {
+        okCount++;
+      }
+      items.push({ line, matchedLine: tgtLines[idx] || '（対応行の自動一致なし）', status, note });
+    });
+
+    const combined = src + '\n' + tgt;
+    const risks = [
+      {
+        axis: '① 構造・耐震・施工品質への影響',
+        level: (combined.includes('5.0m') && tgtFull.includes('5.5m')) || (src.includes('含水率') && !tgtFull.includes('含水率')) || (src.includes('引張試験') && !tgtFull.includes('引張試験')) ? 'high' : (missCount > 0 ? 'warn' : 'ok'),
+        detail: (combined.includes('5.0m') && tgtFull.includes('5.5m')) || (src.includes('含水率') && !tgtFull.includes('含水率'))
+          ? '壁つなぎ間隔の基準緩和や試験・含水率記録の欠落を検出。倒壊・防水膨れに直結する重大な構造・品質リスクです。'
+          : (missCount > 0 ? '数値・仕様要件の未反映があり、施工品質・耐久性に悪影響を及ぼす恐れがあります。' : '構造・品質仕様の重大な逸脱は未検出（必ず原典図面と目視照合してください）。'),
+      },
+      {
+        axis: '② 法令・UR仕様・2026年取適法への適合',
+        level: (src.includes('材工共') && !tgtFull.includes('材工共')) || tgtFull.includes('人工手間') || (src.includes('4週8休') && !tgtFull.includes('4週8休')) ? 'high' : (warnCount > 0 ? 'warn' : 'ok'),
+        detail: (src.includes('材工共') && !tgtFull.includes('材工共')) || tgtFull.includes('人工手間')
+          ? '「材工共」指定に反する材工別・一式計上、または4週8休要件の欠落を検出。UR/公共基準および2026年取適法の観点で是正必須です。'
+          : '法令・基準の重大違反は未検出ですが、労働安全衛生法・建築基準法・特記仕様書との原文照合を実施してください。',
+      },
+      {
+        axis: '③ 現場安全・第三者災害リスク',
+        level: (src.includes('防護棚') && !tgtFull.includes('防護棚')) || (src.includes('10m/s') && !tgtFull.includes('10m/s')) || tgtFull.includes('カラーコーン') ? 'high' : ((combined.includes('足場') || combined.includes('高所')) ? 'warn' : 'ok'),
+        detail: (src.includes('防護棚') && !tgtFull.includes('防護棚')) || tgtFull.includes('カラーコーン')
+          ? '防護棚（朝顔）の簡略化や強風絞り込み基準（10m/s）の「適宜」曖昧化を検出！第三者飛来落下・足場煽り事故の危険が極めて高い状態です。'
+          : '高所・第三者動線・飛散防止に関わる箇所は、曖昧な「適宜対応」を排し数値基準で明記してください。',
+      },
+      {
+        axis: '④ 工程・コスト（材工共）・責任境界への波及',
+        level: (tgtFull.includes('一式') || tgtFull.includes('適宜') || missCount > 0) ? 'warn' : 'ok',
+        detail: (tgtFull.includes('一式') || tgtFull.includes('適宜'))
+          ? '「一式」「適宜」などの曖昧表現は、後日の追加請求トラブルと責任押し付け合いの温床です。明確な数量・材工共単価・実施基準へ書き直してください。'
+          : '責任境界とコスト条件は概ね明確です。「検証・型」タブで7ゲート最終確認へ進んでください。',
+      },
+    ];
+
+    const highCount = risks.filter(r => r.level === 'high').length;
+    const overall = highCount > 0
+      ? { level: 'high', label: '🔴 危険・着工/提出不可（重大な安全・法令・仕様違反あり）' }
+      : (missCount > 0 || risks.some(r => r.level === 'warn'))
+      ? { level: 'warn', label: '🟠 要是正（抜け漏れ・曖昧表現あり）' }
+      : { level: 'ok', label: '🟢 適合（検証・型タブで7ゲート最終検印へ進んでください）' };
+
+    return { items, okCount, warnCount, missCount, risks, overall };
+  }
+
+  function renderTabGuideBanner(tabId) {
+    const guides = {
+      ai: {
+        icon: '🏗️',
+        title: '【現場AI】このタブの役割・使い方ガイド',
+        what: 'まず①一般論の回答を示したうえで、②中井社長の理想解・③現場の現実リスク・④中井の思考プロセス・⑤次の一手を出力。質問入力時点で過去トラブルDBから危険リスクを事前警告します。',
+        how: '相談を入力（音声・写真/PDF対応）→ 事前リスク警告を確認 →「現場AIへ投げる」を実行。第2手追撃ボタンでLINE文面化やリスク炙り出しも即実行できます。',
+        next: '出た回答はワンタップで「② 比較」または「③ 検証・型」へ転送し、図面照合や7ゲート最終確認へ繋げられます。',
+      },
+      compare: {
+        icon: '📋',
+        title: '【比較】このタブの役割・使い方ガイド',
+        what: '役所指示書・赤入れ・仕様書と修正後ファイルの「1対1照合＆安全リスク診断（構造・法令・安全・材工共）」に加え、協力業者見積の横並び比較が行えます。',
+        how: '「元資料」と「修正後資料」を貼付または画像/PDF添付して照合を実行。抜け漏れ・ズレだけでなく安全・法令への悪影響を自動診断します。',
+        next: '診断結果はワンタップで「③ 検証・型」へ転送し、現場適用シミュレーションと7つのゲートで最終検印します。',
+      },
+      verify: {
+        icon: '🛡️',
+        title: '【検証・型】このタブの役割・使い方ガイド',
+        what: '現場AIや比較タブの案を現場展開する前に、現場適用シミュレーション（最悪ケース想定＆責任境界）と「7つのゲート」「信用度Rank S〜C」で最終安全確認を行います。',
+        how: '転送された案（または手入力）と現場条件を選んでシミュレーション実行 → 下の7つのゲートを全チェックして人間（監理者）の責任で最終検印します。',
+        next: 'AIは優秀な補助であり、最終責任は必ず人間が握る中井OSの最終防波堤です。',
+      },
+      analyze: {
+        icon: '🧭',
+        title: '【分析】このタブの役割・使い方ガイド',
+        what: '基本設定24項目（本人パスワード鍵でAES-256-GCM暗号化・管理者非共有）＋深層60問で、あなたの思考傾向・建前矛盾・100タイプ判定を行います。',
+        how: 'STEP 1（基本設定）→ STEP 2（深層60問）を直感で回答し、「採点してレポート生成」を押します。他デバイスでも本人のみ自動引き継ぎされます。',
+        next: '採点完了後は自動で「⑤ レポート」タブへ切り替わり、6軸レーダーと行動処方箋を確認できます。',
+      },
+      report: {
+        icon: '📊',
+        title: '【レポート】このタブの役割・使い方ガイド',
+        what: '分析タブの診断結果を、6軸レーダーチャート・建前矛盾検知・AI活用の落とし穴・なりたい理想像（5択）別の明日からやる行動処方箋として出力します。',
+        how: '理想像プルダウンを切り替えると処方箋が即更新されます。管理者へ共有する際は個人情報完全マスキング済サマリーをコピーできます。',
+        next: '弱点軸や落とし穴を把握したうえで、日々の「① 現場AI → ② 比較 → ③ 検証・型」に活かします。',
+      },
+      guide: {
+        icon: '📖',
+        title: '【ガイド（管理者専用）】社長・管理者コックピット',
+        what: '管理者アカウントのみ閲覧可能。「考え方・使い方」「育成＆マトリクス（STAGE 0〜3コース）」「AI比較・課金」の3分割サブタブで社内展開を統括します。',
+        how: '対象者の利用頻度と立場をプルダウンで切り替えると、該当するアテンドコースとチェック進捗が即座に切り替わります。',
+        next: '全100タイプ図鑑や管理パネル（全社AI設定・社員承認・赤ペン学習）と連動して組織の判断軸を標準化します。',
+      },
+    };
+    const g = guides[tabId];
+    if (!g) return '';
+    const collapsed = Boolean(state.guideCollapsed && state.guideCollapsed[tabId]);
+    const adminGuideChip = canViewGuide()
+      ? `<span style="color:#C8A24A;">｜</span><button type="button" class="ha-flow-chip ${tabId==='guide'?'active':''}" data-act="go-tab" data-tab="guide">⑥ ガイド(管理者)</button>`
+      : '';
+    return `
+      <div class="ha-tab-guide">
+        <div class="ha-tab-guide-head">
+          <div class="ha-tab-guide-title">${g.icon} ${esc(g.title)}</div>
+          <button type="button" class="ha-tab-guide-toggle" data-act="toggle-tab-guide" data-tid="${esc(tabId)}">${collapsed ? 'ガイドを表示' : '折りたたむ'}</button>
+        </div>
+        ${collapsed ? '' : `
+          <div class="ha-tab-guide-body">
+            <div class="ha-tab-guide-grid">
+              <div class="ha-tab-guide-box"><strong>① 役割・できること</strong>${esc(g.what)}</div>
+              <div class="ha-tab-guide-box"><strong>② 使い方</strong>${esc(g.how)}</div>
+              <div class="ha-tab-guide-box"><strong>③ 連携の流れ</strong>${esc(g.next)}</div>
+            </div>
+            <div class="ha-flow-strip">
+              <span style="color:#E6C46D;font-weight:800;">連携フロー：</span>
+              <button type="button" class="ha-flow-chip ${tabId==='ai'?'active':''}" data-act="go-tab" data-tab="ai">① 現場AI</button>
+              <span style="color:#C8A24A;">→</span>
+              <button type="button" class="ha-flow-chip ${tabId==='compare'?'active':''}" data-act="go-tab" data-tab="compare">② 比較</button>
+              <span style="color:#C8A24A;">→</span>
+              <button type="button" class="ha-flow-chip ${tabId==='verify'?'active':''}" data-act="go-tab" data-tab="verify">③ 検証・型</button>
+              <span style="color:#C8A24A;">｜</span>
+              <button type="button" class="ha-flow-chip ${tabId==='analyze'?'active':''}" data-act="go-tab" data-tab="analyze">④ 分析</button>
+              <span style="color:#C8A24A;">→</span>
+              <button type="button" class="ha-flow-chip ${tabId==='report'?'active':''}" data-act="go-tab" data-tab="report">⑤ レポート</button>
+              ${adminGuideChip}
+            </div>
+          </div>
+        `}
+      </div>
+    `;
+  }
+
   const state = {
     booting: true,
     // Auth
@@ -366,13 +574,30 @@
     aiLastResponse: '',
     aiAttachedFile: null,
 
+    // v6.0 Past Trouble & Safety DB + Top Guide state
+    incidents: loadJson(LS.INCIDENTS, DEFAULT_INCIDENTS),
+    guideCollapsed: {},
+
     // Compare Tab UI state
-    cmpSubMode: 'quotes',
+    cmpSubMode: 'check1to1', // 'check1to1' | 'quotes' | 'methods'
     cmpA: '',
     cmpB: '',
     cmpC: '',
     cmpResult: '',
     cmpLoading: false,
+    cmpOrigText: '',
+    cmpRevText: '',
+    cmpOrigFile: null,
+    cmpRevFile: null,
+    cmpCheckLocal: null,
+    cmpCheckAi: '',
+    cmpCheckLoading: false,
+
+    // Verify Tab Simulation state
+    verifyDraft: '',
+    verifyConds: ['居住中団地・第三者通行あり', '高所・足場作業あり'],
+    verifySimResult: '',
+    verifySimLoading: false,
 
     // Analyze & Report UI state
     analyzeStep: 'menu',
@@ -584,9 +809,14 @@
       const cleanKey = apiKey.replace(/[\s"']/g, '');
       const isAqKey = cleanKey.startsWith('AQ.');
       const parts = [{ text: promptText }];
-      if (attachment && attachment.base64 && attachment.mimeType) {
-        parts.push({ inlineData: { mimeType: attachment.mimeType, data: attachment.base64 } });
-      }
+      const attList = Array.isArray(attachment) ? attachment : (attachment ? [attachment] : []);
+      attList.forEach(att => {
+        if (att && att.base64 && att.mimeType) {
+          parts.push({ inlineData: { mimeType: att.mimeType, data: att.base64 } });
+        } else if (att && att.textContent) {
+          parts.push({ text: `\n[添付ファイル: ${att.name || 'file'}]\n${String(att.textContent).slice(0, 8000)}` });
+        }
+      });
       const payload = {
         systemInstruction: { parts: [{ text: fullSystem }] },
         contents: [{ role: 'user', parts }],
@@ -749,10 +979,14 @@
       ? '※👑管理 →「🤖 全社AI」からGemini APIキーまたはWorker URLを1回登録すると、全社員の端末で実AIがそのまま使えるようになります。'
       : '※管理者が全社共有AIを設定すると、そのまま実AIが自動で応答するようになります。';
     const appliedRules = state.personaRules.map((r, i) => `- 学習ルール${i + 1}適用：${r.text}`).join('\n');
+    const riskHits = scanSiteRisks(promptText);
+    const riskLines = riskHits.length
+      ? riskHits.map(h => `- **【${h.inc.title}】** ${h.inc.advice}`).join('\n')
+      : '- 特定の過去重大ワードは未検出ですが、「口頭確認のみ・一次情報未照合・責任境界曖昧」の3大リスクを常に先回り確認してください。';
     if (state.aiMode === 'cocreate') {
-      return `## 🤝 共創パートナー型・3案ご提案（デモ応答）\n${demoNote}\n\n**入力テーマ**：${promptText.slice(0, 120)}\n\n### まずは方向性を3案から選んでください\n- **A案（現場スピード最優先・シンプル型）**：スマホ片手で3タップ以内に終わる最小構成。入力項目を削ぎ落とし、まず現場で定着させる案。\n- **B案（バランス標準・中井OS準拠型）**：前提逆質問→60点たたき台→Rank S/A検証ゲートを組み込んだ王道運用案。\n- **C案（仕組み化・全社横展開型）**：定型プロンプト・CSV/Excel出力・管理者チェックまで一体化し、誰でも同じ品質を出せる案。\n\n### 次に返してほしい一言\n「B案ベースで、現場の職人が迷わないように文字を減らして60点のたたき台を出して」のように反応を返してください。\n\n### 反映中の社長OSルール\n${appliedRules || '- ルール未登録'}`;
+      return `## 🏗️ 現場AI 回答（①一般論 ＋ ②〜⑤中井OS・共創パートナー型｜デモ応答）\n${demoNote}\n\n### ① 一般論の回答（標準的な建設実務の見解）\n一般的な実務では、関係法令・仕様書・契約条件を確認し、発注者・監理者・協力業者と状況を共有したうえで、安全・品質・工程・原価のバランスを取って進めるのが標準対応です。\n\n### ② 中井社長の理想解（中井ならこう指示する・共創3案提案）\n- **A案（現場スピード最優先・シンプル型）**：スマホ片手で3タップ以内に終わる最小構成。まず現場で定着させる案。\n- **B案（バランス標準・中井OS準拠型）**：前提逆質問→60点たたき台→Rank S/A検証ゲートを組み込んだ王道運用案。\n- **C案（仕組み化・全社横展開型）**：定型プロンプト・CSV/Excel出力・管理者チェックまで一体化し、誰でも同じ品質を出せる案。\n\n### ③ 現場の現実・想定リスク（過去トラブル先回り警告）\n${riskLines}\n\n### ④ 中井の思考プロセス（判断基準）\n完璧を机上で待たず60点で現場へ当て、安全・法令・材工共原価・責任境界の全体最適から引き算で仕上げる。不足を埋めつつ本人やチームが自走できる仕組みへ落とすのが中井OSの核だ。\n\n### ⑤ 次の一手・確認チェックリスト\n- 「B案ベースで60点のたたき台を出して」と返して形にする\n- 出てきた案は下のボタンから「比較」または「検証・型（7ゲート）」へ送る\n\n### 反映中の社長OSルール\n${appliedRules || '- ルール未登録'}`;
     }
-    return `## 🏗️ 中井OS 現場AI 壁打ち分析（デモ応答）\n${demoNote}\n\n**相談内容**：${promptText.slice(0, 120)}\n\n### 1. 不足の認識（まず確認すべき前提3点）\n- 対象資料（図面・特記仕様書・見積内訳書）は設計変更反映済みの最新版か？【要確認】\n- 材工共か手間のみか、養生・廃材処分・小運搬の付帯区分が明記されているか？【要確認】\n- 発注者・居住者への影響（作業時間・騒音・検査日程）と最終責任境界はどこか？\n\n### 2. 責任境界線と次の一手\n- 発言・段取り・拾い漏れの責任は自社で即回収し、傷が浅いうちに事実ベースで報告・是正する。\n- 下の「第2手・壁打ち追撃」ボタンで、LINE文面化や付帯リスク炙り出しへ進めてください。\n\n### 3. 反映中の社長OSルール\n${appliedRules || '- ルール未登録'}`;
+    return `## 🏗️ 現場AI 回答（①一般論 ＋ ②〜⑤中井OS・監督指示型｜デモ応答）\n${demoNote}\n\n### ① 一般論の回答（標準的な建設実務の見解）\n一般的な建設管理では、契約図書・特記仕様書・関係法令を基準に事実関係を整理し、関係者間での協議・書面合意を通じて安全と品質・工程の順守を図ります。\n\n### ② 中井社長の理想解（中井ならこう指示する）\n結論から動け。誰が・いつまでに・何をエビデンス（写真・図面・書面）として揃えるかを今日中に確定させ、責任と権限の境界を1本の線で引け。発言・段取り・拾い漏れの責任は自社で先に回収し、傷が浅いうちに事実ベースで是正する。\n\n### ③ 現場の現実・想定リスク（過去トラブル先回り警告）\n${riskLines}\n- 対象資料（図面・特記仕様書・見積内訳書）は設計変更反映済みの最新版か？【要確認】\n- 材工共か手間のみか、養生・廃材処分・小運搬の付帯区分が明記されているか？【要確認】\n\n### ④ 中井の思考プロセス（判断基準）\n部分最適の火消しだけで動くと、後工程の手戻り・原価割れ・第三者クレームで倍のツケが回る。「安全→法令/仕様→工程→材工共原価」の優先順位を崩さず、先回りでリスクの芽を摘む。\n\n### ⑤ 次の一手・確認チェックリスト\n- 元図面・特記仕様書の最新版（一次情報）を開いて事実を突合する\n- 下の「比較」「検証・型」ボタン、または第2手追撃ボタンでLINE文面化・7ゲート最終検印へ進める\n\n### 反映中の社長OSルール\n${appliedRules || '- ルール未登録'}`;
   }
 
   // ============================================================================
@@ -872,7 +1106,7 @@
           <div class="ha-auth-brand">
             <img src="icon-192.png" alt="HIRO AI" class="ha-auth-logo">
             <div>
-              <h1 style="margin:0;font-size:22px;color:#0B1E3B;font-weight:900;">HIRO AI <span style="color:#C8A24A;font-size:13px;">v5.9</span></h1>
+              <h1 style="margin:0;font-size:22px;color:#0B1E3B;font-weight:900;">HIRO AI <span style="color:#C8A24A;font-size:13px;">v6.0</span></h1>
               <div class="ha-small" style="color:#5A6B82;">株式会社HIROes｜現場AI＆プロファイリング</div>
             </div>
           </div>
@@ -1003,6 +1237,7 @@
     ` : '';
 
     return `
+      ${renderTabGuideBanner('ai')}
       <div class="ha-card">
         <div class="ha-mode-switch">
           <button type="button" class="ha-mode-pill ${state.aiMode === 'cocreate' ? 'active' : ''}" data-act="set-aimode" data-mode="cocreate">🤝 共創パートナー型（AIから3案提案）</button>
@@ -1013,9 +1248,10 @@
             ? '指示が苦手でもOK。やりたいことの種だけ話せば、AIがA/B/Cの選択肢を出して一緒に形にします。'
             : '前提条件や資料を投げると、不足前提を逆質問した上で中井OS基準の現場実務案を出します。'}
         </p>
+        <div id="haLiveRiskBox">${renderLiveRiskHtml(state.aiInput)}</div>
         <textarea id="haAiInput" class="ha-textarea" rows="4" placeholder="${state.aiMode === 'cocreate'
           ? '例：現場の職人でもスマホで使える簡単な安全チェック表を作りたい。まず選択肢を3つ提案して。'
-          : '例：発注者への発言ミスに気づいた。今後の報告・検査にどう波及するかと、責任境界線・次の一手を整理したい。'}">${esc(state.aiInput)}</textarea>
+          : '例：UR団地の外壁改修で足場と居住者動線が近接します。安全対策・住民周知・責任境界と次の一手を整理したい。'}">${esc(state.aiInput)}</textarea>
         <div class="ha-input-tools">
           <div style="display:flex;gap:6px;flex-wrap:wrap;">
             <button type="button" class="ha-btn ha-btn-sm" data-act="voice-input">🎙️ 音声入力</button>
@@ -1023,6 +1259,7 @@
               📎 写真/PDF添付
               <input type="file" id="haFileAttach" accept="image/*,.pdf,.txt,.csv" style="display:none;">
             </label>
+            <button type="button" class="ha-btn ha-btn-sm" data-act="open-modal" data-modal="incidents">⚠️ 安全・トラブルDB (${(state.incidents || []).length})</button>
             ${state.aiAttachedFile ? `<span class="ha-attach-tag">📄 ${esc(state.aiAttachedFile.name)} <button type="button" data-act="clear-attach" style="border:none;background:none;color:#B91C1C;font-weight:800;cursor:pointer;">✕</button></span>` : ''}
           </div>
           <button type="button" class="ha-btn ha-btn-gold" data-act="run-ai" ${state.aiLoading ? 'disabled' : ''}>
@@ -1038,7 +1275,8 @@
           <div class="ha-punch-title">🔄 1回で終わらせない「第2手・壁打ち追撃」（タップで即再実行）</div>
           <div class="ha-punch-grid">
             ${fBtns}
-            <button type="button" class="ha-punch-btn ha-punch-navy" data-act="go-tab" data-tab="verify">🛡️ 信用度＆7ゲート検証へ</button>
+            <button type="button" class="ha-punch-btn" data-act="send-ai-to-compare">📋 比較タブへ転送</button>
+            <button type="button" class="ha-punch-btn ha-punch-navy" data-act="send-ai-to-verify">🛡️ 検証・型タブへ転送（7ゲート）</button>
           </div>
           ${redPenHtml}
         </div>
@@ -1057,14 +1295,88 @@
   }
 
   function renderCompareTab() {
+    const loc = state.cmpCheckLocal;
+    const riskLvlLbl = lv => lv === 'high' ? '🔴 危険・要是正' : lv === 'warn' ? '🟠 注意確認' : '🟢 適合';
+    const check1to1ResHtml = (loc || state.cmpCheckAi) ? `
+      <div class="ha-divider"></div>
+      ${loc ? `
+        <div class="ha-risk-banner ${loc.overall.level === 'high' ? '' : loc.overall.level}">
+          <div style="font-weight:900;font-size:13.5px;">🛡️ 総合安全リスク診断：${esc(loc.overall.label)}</div>
+          <div style="margin-top:4px;font-weight:700;">✅ 反映済：${loc.okCount}件 ／ ⚠️ ズレ・曖昧：${loc.warnCount}件 ／ ❌ 抜け漏れ・数値改変：${loc.missCount}件</div>
+        </div>
+        <div style="font-weight:800;font-size:13px;color:#0B1E3B;margin:10px 0 6px;">🔍 4軸「安全リスク診断」（構造・法令・安全基準・材工共影響）</div>
+        <div style="display:grid;gap:6px;margin-bottom:10px;">
+          ${loc.risks.map(r => `
+            <div class="ha-risk-banner ${r.level === 'high' ? '' : r.level}" style="margin-bottom:0;">
+              <div style="font-weight:800;">${esc(r.axis)} ｜ ${riskLvlLbl(r.level)}</div>
+              <div style="margin-top:2px;">${esc(r.detail)}</div>
+            </div>
+          `).join('')}
+        </div>
+        ${loc.items.length ? `
+          <div style="font-weight:800;font-size:13px;color:#0B1E3B;margin:10px 0 6px;">📑 1対1 項目別照合リスト</div>
+          ${loc.items.map((it, idx) => `
+            <div class="ha-diff-row ${it.status === 'ok' ? 'ha-diff-ok' : it.status === 'warn' ? 'ha-diff-warn' : 'ha-diff-miss'}">
+              <div style="font-weight:800;">${it.status === 'ok' ? '✅ 反映済' : it.status === 'warn' ? '⚠️ ズレ・曖昧' : '❌ 抜け漏れ・数値不整合'}｜項目${idx + 1}</div>
+              <div><strong>元指示：</strong>${esc(it.line)}</div>
+              <div><strong>修正後：</strong>${esc(it.matchedLine)}</div>
+              <div style="color:#0B1E3B;margin-top:2px;"><strong>診断：</strong>${esc(it.note)}</div>
+            </div>
+          `).join('')}
+        ` : ''}
+      ` : ''}
+      ${state.cmpCheckAi ? `<div class="ha-divider"></div><div class="ha-sec-title">🧠 AI精密1対1照合 ＆ 安全リスク診断レポート</div><div class="ha-response-body">${fmtMd(state.cmpCheckAi)}</div>` : ''}
+      <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;">
+        <button type="button" class="ha-btn ha-btn-navy" data-act="send-cmp-to-verify">🛡️ この照合・安全診断結果を「検証・型」へ送る</button>
+      </div>
+    ` : '';
+
     return `
+      ${renderTabGuideBanner('compare')}
       <div class="ha-card">
-        <div class="ha-mode-switch">
-          <button type="button" class="ha-mode-pill ${state.cmpSubMode === 'quotes' ? 'active' : ''}" data-act="set-cmpmode" data-mode="quotes">📑 見積・資料 横並び比較（Rank A）</button>
-          <button type="button" class="ha-mode-pill ${state.cmpSubMode === 'methods' ? 'active' : ''}" data-act="set-cmpmode" data-mode="methods">🧭 監督指示型 vs 共創パートナー型</button>
+        <div class="ha-mode-switch-3">
+          <button type="button" class="ha-mode-pill ${state.cmpSubMode === 'check1to1' ? 'active' : ''}" data-act="set-cmpmode" data-mode="check1to1">🔍 1対1照合＆安全診断</button>
+          <button type="button" class="ha-mode-pill ${state.cmpSubMode === 'quotes' ? 'active' : ''}" data-act="set-cmpmode" data-mode="quotes">⚖️ 見積横並び比較</button>
+          <button type="button" class="ha-mode-pill ${state.cmpSubMode === 'methods' ? 'active' : ''}" data-act="set-cmpmode" data-mode="methods">🧭 監督型 vs 共創型</button>
         </div>
 
-        ${state.cmpSubMode === 'quotes' ? `
+        ${state.cmpSubMode === 'check1to1' ? `
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:6px;">
+            <p class="ha-hint" style="margin:0;flex:1;">役所指示書・赤入れ図面・仕様書（元資料）と修正後ファイルを1対1で照合し、抜け漏れ・ズレに加えて<strong>構造・法令・安全基準・材工共への安全リスク診断</strong>を判定します。</p>
+            <div style="display:flex;gap:5px;">
+              <button type="button" class="ha-btn ha-btn-sm" data-act="load-cmp-sample">📝 サンプル</button>
+              <button type="button" class="ha-btn ha-btn-sm" data-act="clear-cmp-1to1">クリア</button>
+            </div>
+          </div>
+          <div class="ha-cmp-inputs">
+            <div>
+              <label class="ha-lbl">① 元資料（役所指示書・赤入れ・特記仕様書・原設計）</label>
+              <textarea id="haCmpOrig" class="ha-textarea" rows="4" placeholder="役所からの指示事項、赤入れ内容、元図面の仕様などを貼り付けてください">${esc(state.cmpOrigText)}</textarea>
+              <div style="margin-top:5px;display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+                <label class="ha-btn ha-btn-sm" style="cursor:pointer;">
+                  📎 元ファイル添付（画像/PDF/TXT）
+                  <input type="file" id="haCmpOrigFile" accept="image/*,.pdf,.txt,.csv" style="display:none;">
+                </label>
+                ${state.cmpOrigFile ? `<span class="ha-attach-tag">📄 ${esc(state.cmpOrigFile.name)} <button type="button" data-act="clear-cmp-file" data-slot="orig" style="border:none;background:none;color:#B91C1C;font-weight:800;cursor:pointer;">✕</button></span>` : ''}
+              </div>
+            </div>
+            <div>
+              <label class="ha-lbl">② 修正後資料（修正図面・提出書類・変更見積・施工計画）</label>
+              <textarea id="haCmpRev" class="ha-textarea" rows="4" placeholder="指示を反映した修正後の文書・見積・図面注記などを貼り付けてください">${esc(state.cmpRevText)}</textarea>
+              <div style="margin-top:5px;display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+                <label class="ha-btn ha-btn-sm" style="cursor:pointer;">
+                  📎 修正後ファイル添付（画像/PDF/TXT）
+                  <input type="file" id="haCmpRevFile" accept="image/*,.pdf,.txt,.csv" style="display:none;">
+                </label>
+                ${state.cmpRevFile ? `<span class="ha-attach-tag">📄 ${esc(state.cmpRevFile.name)} <button type="button" data-act="clear-cmp-file" data-slot="rev" style="border:none;background:none;color:#B91C1C;font-weight:800;cursor:pointer;">✕</button></span>` : ''}
+              </div>
+            </div>
+          </div>
+          <div style="margin-top:10px;display:flex;justify-content:flex-end;">
+            <button type="button" class="ha-btn ha-btn-gold" data-act="run-compare-1to1" ${state.cmpCheckLoading ? 'disabled' : ''}>${state.cmpCheckLoading ? '⏳ 1対1照合＆安全診断中...' : '🔍 1対1照合 ＋ 安全リスク診断を実行'}</button>
+          </div>
+          ${check1to1ResHtml}
+        ` : state.cmpSubMode === 'quotes' ? `
           <p class="ha-hint">複数業者の見積や仕様文を貼り付けると、金額差だけでなく「養生・廃材処分・小運搬・諸経費」の付帯抜け漏れ、材工共の確認、8%/10%税率検算ポイントを抽出します。</p>
           <div class="ha-cmp-inputs">
             <div><label class="ha-lbl">A社（または旧版・標準仕様）</label><textarea id="haCmpA" class="ha-textarea" rows="3" placeholder="例：外壁塗装 材工共 2,400円/㎡、養生費 別途、廃材処分 含む...">${esc(state.cmpA)}</textarea></div>
@@ -1139,7 +1451,28 @@
       </div>
     `).join('');
 
+    const condChipsHtml = VERIFY_COND_OPTIONS.map(c => {
+      const on = (state.verifyConds || []).includes(c);
+      return `<button type="button" class="ha-cond-chip ${on ? 'active' : ''}" data-act="toggle-verify-cond" data-cond="${esc(c)}">${esc(c)}</button>`;
+    }).join('');
+
     return `
+      ${renderTabGuideBanner('verify')}
+      <div class="ha-card">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:6px;">
+          <div class="ha-sec-title" style="margin:0;">🧪 現場適用シミュレーション（最悪ケース＆責任境界チェック）</div>
+          <button type="button" class="ha-btn ha-btn-sm" data-act="clear-verify-sim">クリア</button>
+        </div>
+        <p class="ha-hint">現場AIや比較タブから転送された案（または手入力）を実現場へ適用した際の盲点・安全リスク・責任境界をシミュレーションしてから、下の「7つのゲート」で最終検印します。</p>
+        <textarea id="haVerifyDraft" class="ha-textarea" rows="4" placeholder="検証したい施工判断・修正案・見積条件などを入力するか、現場AI／比較タブから転送してください">${esc(state.verifyDraft)}</textarea>
+        <div class="ha-lbl" style="margin-top:8px;">該当する現場条件を選択：</div>
+        <div class="ha-cond-grid">${condChipsHtml}</div>
+        <div style="display:flex;justify-content:flex-end;">
+          <button type="button" class="ha-btn ha-btn-navy" data-act="run-verify-sim" ${state.verifySimLoading ? 'disabled' : ''}>${state.verifySimLoading ? '⏳ シミュレーション中...' : '🧪 現場適用シミュレーションを実行'}</button>
+        </div>
+        ${state.verifySimResult ? `<div class="ha-divider"></div><div class="ha-response-body">${fmtMd(state.verifySimResult)}</div>` : ''}
+      </div>
+
       <div class="ha-card">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
           <div class="ha-sec-title" style="margin:0;">🛡️ 外部提出・現場指示前「7つのゲート」検証</div>
@@ -1255,6 +1588,7 @@
     ` : '';
 
     return `
+      ${renderTabGuideBanner('analyze')}
       ${hero100Html}
       <div class="ha-card">
         <div class="ha-sec-title">🧭 高精度自己分析プロファイリング診断</div>
@@ -1284,6 +1618,7 @@
   function renderReportTab() {
     if (!state.diagResult) {
       return `
+        ${renderTabGuideBanner('report')}
         <div class="ha-card" style="text-align:center;padding:28px 16px;">
           <div style="font-size:32px;margin-bottom:8px;">📊</div>
           <h3 style="margin:0 0 6px;color:#0B1E3B;">まだ自己分析レポートが生成されていません</h3>
@@ -1316,6 +1651,7 @@
     ).join('');
 
     return `
+      ${renderTabGuideBanner('report')}
       <div class="ha-card">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;">
           <span class="ha-pill ha-pill-gold">🔐 本人専用フルレポート（他デバイス引き継ぎ対応）</span>
@@ -1799,6 +2135,7 @@
     else subHtml = renderGuideCompareSubtab(g);
 
     return `
+      ${renderTabGuideBanner('guide')}
       <div class="ha-card" style="padding:12px;">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
           <div class="ha-sec-title" style="margin:0;">👑 管理者専用｜AIガイド＆育成ハブ</div>
@@ -2038,6 +2375,34 @@
           </div>
         </div>
       `;
+    } else if (state.activeModal === 'incidents') {
+      title = '⚠️ 過去トラブル事例・安全対策ナレッジDB';
+      const addForm = isAdmin() ? `
+        <div class="ha-modal-sec" style="border:1.5px solid #C8A24A;background:#FFFDF5;">
+          <h4>➕ 新しい過去トラブル事例・安全対策を追加（👑 管理者専用）</h4>
+          <div style="display:grid;gap:6px;">
+            <input type="text" id="haIncTitle" class="ha-input" placeholder="事例タイトル（例：強風時の足場メッシュシート煽り破損）">
+            <input type="text" id="haIncKeys" class="ha-input" placeholder="検知キーワード（カンマ区切り：例 足場,強風,台風,メッシュ）">
+            <select id="haIncLevel" class="ha-select">
+              <option value="high">危険度：高（重大災害・法令違反リスク）</option>
+              <option value="mid">危険度：中（品質不良・クレーム・原価割れリスク）</option>
+            </select>
+            <textarea id="haIncAdvice" class="ha-textarea" rows="2" placeholder="必須の安全対策・再発防止策を入力"></textarea>
+            <button type="button" class="ha-btn ha-btn-gold ha-btn-sm" style="justify-content:center;" data-act="add-incident">＋ 事例を登録する</button>
+          </div>
+        </div>
+      ` : '<div class="ha-privacy-box" style="margin-bottom:10px;">現場AIの相談欄に下のキーワードが含まれると、質問の時点で自動的に事前リスク警告が表示されます（事例の追加・削除は管理者専用です）。</div>';
+      const listHtml = (state.incidents || []).map((inc, idx) => `
+        <div class="ha-risk-banner ${inc.level === 'high' ? '' : 'warn'}">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+            <strong>${esc(inc.title)}</strong>
+            ${isAdmin() ? `<button type="button" class="ha-btn ha-btn-sm" style="color:#B91C1C;" data-act="delete-incident" data-idx="${idx}">削除</button>` : ''}
+          </div>
+          <div style="font-size:11.5px;margin-top:3px;"><strong>検知ワード：</strong>${esc(inc.keys)}</div>
+          <div style="margin-top:3px;">${esc(inc.advice)}</div>
+        </div>
+      `).join('');
+      body = `${addForm}${listHtml || '<div class="ha-small">登録事例なし</div>'}`;
     }
 
     return `
@@ -2111,7 +2476,7 @@
           <div class="ha-brand">
             <img src="icon-192.png" alt="HIRO AI" class="ha-logo-img">
             <div>
-              <div class="ha-brand-name">HIRO AI <span class="ha-ver">v5.9</span></div>
+              <div class="ha-brand-name">HIRO AI <span class="ha-ver">v6.0</span></div>
               <div class="ha-user-chip">${admin ? '👑' : '👤'} ${esc(u.name)}</div>
             </div>
           </div>
@@ -2146,7 +2511,47 @@
   // ============================================================================
   function bindDomEvents(root) {
     const aiInput = root.querySelector('#haAiInput');
-    if (aiInput) aiInput.addEventListener('input', e => { state.aiInput = e.target.value; });
+    if (aiInput) {
+      aiInput.addEventListener('input', e => {
+        state.aiInput = e.target.value;
+        const box = root.querySelector('#haLiveRiskBox');
+        if (box) box.innerHTML = renderLiveRiskHtml(state.aiInput);
+      });
+    }
+
+    const bindCmpFile = (sel, slotKey, textKey) => {
+      const inp = root.querySelector(sel);
+      if (!inp) return;
+      inp.addEventListener('change', e => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        const isTxt = (file.type && file.type.startsWith('text/')) || /\.(txt|csv)$/i.test(file.name);
+        const reader = new FileReader();
+        reader.onload = () => {
+          if (isTxt) {
+            const txt = String(reader.result || '');
+            state[slotKey] = { name: file.name, mimeType: file.type || 'text/plain', textContent: txt };
+            if (!state[textKey].trim()) state[textKey] = txt;
+          } else {
+            const b64 = String(reader.result || '').split(',')[1] || '';
+            state[slotKey] = { name: file.name, mimeType: file.type || 'application/octet-stream', base64: b64 };
+          }
+          toast(`添付しました：${file.name}`);
+          render();
+        };
+        if (isTxt) reader.readAsText(file);
+        else reader.readAsDataURL(file);
+      });
+    };
+    bindCmpFile('#haCmpOrigFile', 'cmpOrigFile', 'cmpOrigText');
+    bindCmpFile('#haCmpRevFile', 'cmpRevFile', 'cmpRevText');
+
+    const cmpOrigEl = root.querySelector('#haCmpOrig');
+    if (cmpOrigEl) cmpOrigEl.addEventListener('input', e => { state.cmpOrigText = e.target.value; });
+    const cmpRevEl = root.querySelector('#haCmpRev');
+    if (cmpRevEl) cmpRevEl.addEventListener('input', e => { state.cmpRevText = e.target.value; });
+    const verDraftEl = root.querySelector('#haVerifyDraft');
+    if (verDraftEl) verDraftEl.addEventListener('input', e => { state.verifyDraft = e.target.value; });
 
     const fAtt = root.querySelector('#haFileAttach');
     if (fAtt) {
@@ -2617,6 +3022,121 @@
           state.activeModal = null;
           render();
         }
+      } else if (act === 'toggle-tab-guide') {
+        const tid = btn.getAttribute('data-tid');
+        if (tid) {
+          state.guideCollapsed[tid] = !state.guideCollapsed[tid];
+          render();
+        }
+      } else if (act === 'add-incident') {
+        if (!isAdmin()) return;
+        const title = (root.querySelector('#haIncTitle')?.value || '').trim();
+        const keys = (root.querySelector('#haIncKeys')?.value || '').trim();
+        const level = root.querySelector('#haIncLevel')?.value || 'high';
+        const advice = (root.querySelector('#haIncAdvice')?.value || '').trim();
+        if (!title || !keys || !advice) { toast('タイトル・キーワード・対策をすべて入力してください'); return; }
+        state.incidents.unshift({ id: 'inc_' + Date.now(), title, keys, level, advice });
+        saveJson(LS.INCIDENTS, state.incidents);
+        toast('過去トラブル事例を登録しました（即座に警告対象になります）');
+        render();
+      } else if (act === 'delete-incident') {
+        if (!isAdmin()) return;
+        const idx = Number(btn.getAttribute('data-idx'));
+        if (!Number.isNaN(idx)) {
+          state.incidents.splice(idx, 1);
+          saveJson(LS.INCIDENTS, state.incidents);
+          toast('事例を削除しました');
+          render();
+        }
+      } else if (act === 'send-ai-to-compare') {
+        state.cmpOrigText = state.aiLastResponse || state.aiInput || '';
+        state.cmpSubMode = 'check1to1';
+        state.tab = 'compare';
+        window.scrollTo(0, 0);
+        toast('現場AIの内容を比較タブ（元資料）へ転送しました');
+        render();
+      } else if (act === 'send-ai-to-verify') {
+        state.verifyDraft = state.aiLastResponse || state.aiInput || '';
+        state.tab = 'verify';
+        window.scrollTo(0, 0);
+        toast('現場AIの内容を検証・型タブへ転送しました');
+        render();
+      } else if (act === 'load-cmp-sample') {
+        state.cmpOrigText = '【役所・UR監理 指示事項（外壁改修・足場計画）】\n1. 居住者エントランス上部に防護棚（朝顔）を設置すること。\n2. 外部足場の壁つなぎは垂直5.0m・水平5.5m以下とし、引張試験記録を提出すること。\n3. 屋上ウレタン防水の膜厚は2.0mm以上（JASS 8適合）、下地含水率測定記録を添付すること。\n4. 見積変更分はすべて「材工共」単価で計上し、4週8休工程表を添付すること。\n5. 飛散防止メッシュシートは防炎2類を使用し、風速10m/s以上で絞り込み手順を明記すること。';
+        state.cmpRevText = '【修正後 施工計画書・変更見積（案）】\n1. エントランス周辺にカラーコーンを設置して通行注意喚起を行う。\n2. 外部足場の壁つなぎは垂直5.5m・水平5.5m間隔で設置する。\n3. 屋上ウレタン防水の膜厚は2.0mm以上で施工する（JASS 8適合）。\n4. 見積変更分は材料費と人工手間を別々の一式計上で提出する。\n5. 飛散防止メッシュシート（防炎2類）を設置し、強風時は適宜対応する。';
+        toast('UR外壁改修の比較テストサンプルを読み込みました');
+        render();
+      } else if (act === 'clear-cmp-1to1') {
+        state.cmpOrigText = ''; state.cmpRevText = '';
+        state.cmpOrigFile = null; state.cmpRevFile = null;
+        state.cmpCheckLocal = null; state.cmpCheckAi = '';
+        render();
+      } else if (act === 'clear-cmp-file') {
+        if (btn.getAttribute('data-slot') === 'orig') state.cmpOrigFile = null;
+        else state.cmpRevFile = null;
+        render();
+      } else if (act === 'run-compare-1to1') {
+        if (!state.cmpOrigText.trim() && !state.cmpOrigFile) { toast('① 元資料を入力または添付してください'); return; }
+        if (!state.cmpRevText.trim() && !state.cmpRevFile) { toast('② 修正後資料を入力または添付してください'); return; }
+        state.cmpCheckLoading = true;
+        state.cmpCheckLocal = (state.cmpOrigText.trim() && state.cmpRevText.trim())
+          ? runLocal1to1Compare(state.cmpOrigText, state.cmpRevText)
+          : null;
+        render();
+        try {
+          const eff = getEffectiveAiConfig();
+          if (eff.source !== 'demo') {
+            const p = `以下の「①元資料（役所指示書・赤入れ・仕様書）」と「②修正後資料」を1対1で厳格に照合し、単なる文字一致だけでなく「安全リスク診断」を実施せよ。\n\n【出力構成】\n1. 1対1照合結果（反映済／ズレ・曖昧／抜け漏れ・数値改変の一覧）\n2. 安全リスク診断（以下の4軸で危険度と具体的影響を判定）\n   ① 構造・耐震・施工品質への影響\n   ② 法令・UR仕様・2026年取適法への適合\n   ③ 現場安全・第三者災害リスク\n   ④ 工程・材工共コスト・責任境界への波及\n3. 中井社長（中井OS）としての是正指示\n※資料にない事項は推測せず『要確認』と記せ。\n\n【① 元資料】\n${state.cmpOrigText || '（添付ファイル参照）'}\n\n【② 修正後資料】\n${state.cmpRevText || '（添付ファイル参照）'}`;
+            const atts = [state.cmpOrigFile, state.cmpRevFile].filter(Boolean);
+            state.cmpCheckAi = await callGemini(p, 'あなたは建設監理・法令・安全リスク診断の参謀（中井OS）だ。抜け漏れと構造・法令・安全基準への悪影響を一切見逃さず厳密に診断せよ。', atts);
+          } else {
+            state.cmpCheckAi = '';
+          }
+        } catch (err) {
+          state.cmpCheckAi = `⚠️ AI詳細診断エラー（上のローカル照合・安全診断は確認可能です）：${err.message}`;
+        }
+        state.cmpCheckLoading = false;
+        render();
+      } else if (act === 'send-cmp-to-verify') {
+        const parts = [];
+        if (state.cmpCheckLocal) {
+          parts.push(`【比較・安全リスク診断結果】\n総合判定：${state.cmpCheckLocal.overall.label}\n反映済:${state.cmpCheckLocal.okCount} / ズレ:${state.cmpCheckLocal.warnCount} / 抜け漏れ:${state.cmpCheckLocal.missCount}`);
+          parts.push('【4軸安全リスク診断】\n' + state.cmpCheckLocal.risks.map(r => `・${r.axis}：${r.detail}`).join('\n'));
+        }
+        if (state.cmpCheckAi) parts.push('【AI精密診断】\n' + state.cmpCheckAi);
+        state.verifyDraft = parts.join('\n\n') || state.cmpRevText || '';
+        state.tab = 'verify';
+        window.scrollTo(0, 0);
+        toast('比較・安全リスク診断結果を検証・型タブへ転送しました');
+        render();
+      } else if (act === 'toggle-verify-cond') {
+        const c = btn.getAttribute('data-cond');
+        if (c) {
+          const i = state.verifyConds.indexOf(c);
+          if (i >= 0) state.verifyConds.splice(i, 1);
+          else state.verifyConds.push(c);
+          render();
+        }
+      } else if (act === 'clear-verify-sim') {
+        state.verifyDraft = '';
+        state.verifySimResult = '';
+        render();
+      } else if (act === 'run-verify-sim') {
+        if (!state.verifyDraft.trim()) { toast('検証対象の内容を入力するか、現場AI／比較から転送してください'); return; }
+        state.verifySimLoading = true; render();
+        const condTxt = (state.verifyConds || []).join('、') || '標準現場条件';
+        try {
+          const eff = getEffectiveAiConfig();
+          if (eff.source !== 'demo') {
+            const p = `以下の案を実現場に適用した場合の「現場適用シミュレーション（プレモーテム）」を中井OS基準で実施せよ。\n【現場条件】${condTxt}\n【検証対象】\n${state.verifyDraft}\n\n【必ず出力する項目】\n1. 最悪ケース想定（現場で起き得る3つの失敗・事故シナリオ）\n2. 見落としやすい盲点（安全・法令・第三者・材工共原価）\n3. 責任と権限の境界線（誰が・いつまでに・何を完了させるか）\n4. 下の「7つのゲート」で特に厳重確認すべきゲート番号`;
+            state.verifySimResult = await callGemini(p, 'あなたは建設現場の最終安全確認・リスク管理参謀（中井OS）だ。甘い想定を潰し、現場適用前の最悪ケースと責任境界を明確化せよ。');
+          } else {
+            state.verifySimResult = `## 🧪 現場適用シミュレーション結果（デモ応答）\n**現場条件**：${condTxt}\n\n### 1. 最悪ケース想定（プレモーテム）\n- 着工後に「図面と現物が違う」「居住者・近隣からクレームが発生」「下請から材工別の追加請求が来る」の3点が最大リスク。\n- ${(state.verifyConds || []).includes('居住中団地・第三者通行あり') ? '居住中団地のため、第三者動線・飛来落下・事前周知の1点漏れが即工事中断へ直結する。' : '着工前の現物実測と関係者合意の書面化が必須。'}\n\n### 2. 責任と権限の境界線\n- 施工品質・現場安全の一次責任＝職長／仕様・安全基準・最終検印責任＝監理者・社長。\n- AI出力（Draft）と一次資料・写真（Evidence）を完全分離し、口頭合意をゼロにせよ。\n\n### 3. 次のアクション\n- 下の「7つのゲート」を1つずつ潰し、全7ゲート通過（監督者の最終検印）後に現場展開してください。`;
+          }
+        } catch (err) {
+          state.verifySimResult = `⚠️ シミュレーションエラー：${err.message}`;
+        }
+        state.verifySimLoading = false; render();
       } else if (act === 'run-compare') {
         if (!state.cmpA.trim() && !state.cmpB.trim()) { toast('A社・B社の比較テキストを入力してください'); return; }
         state.cmpLoading = true; render();
@@ -2758,10 +3278,19 @@
     state.aiLoading = true;
     render();
     try {
-      const sys = state.aiMode === 'cocreate'
-        ? 'あなたは株式会社HIROesの中井OSを宿した「共創パートナー型AI」だ。指示出しが苦手な相手に対し、漠然と聞き返すのではなく、具体的な完成イメージや構成の選択肢（A案/B案/C案）を先回りして提案し、対話しながら成果物を形にせよ。最後に現場の監督ゲート観点も1行添えよ。'
-        : 'あなたは株式会社HIROesの中井OSを宿した「現場AI（処理は速いが現場を知らない部下を監督する参謀）」だ。不足の認識・原因の自己帰属・責任境界線・相手視点＋αを徹底し、資料にない推測は必ず『要確認』と明記せよ。';
-      const ans = await callGemini(q, sys, state.aiAttachedFile);
+      const riskHits = scanSiteRisks(q);
+      const riskInject = (!isFollowup && riskHits.length)
+        ? '\n\n【社内過去トラブル・安全対策DBで検知された関連リスク（③現場の現実・想定リスク欄で必ず具体的に警告すること）】\n'
+          + riskHits.map(h => `- ${h.inc.title}：${h.inc.advice}`).join('\n')
+        : '';
+      const formatInstruction = isFollowup
+        ? ''
+        : '\n\n【必須の回答構成（必ずこの順番で出力せよ）】\n### ① 一般論の回答\n（まず標準的な建設実務・一般的な見解を簡潔に示す）\n### ② 中井社長の理想解（中井ならこう指示する）\n（中井OSとしての結論・指示。共創モード時はA/B/Cの具体3案を含める）\n### ③ 現場の現実・想定リスク（過去トラブル先回り警告）\n（現場の泥臭い実態・安全/法令/材工共/近隣の先回りリスク警告）\n### ④ 中井の思考プロセス（判断基準）\n（なぜその判断になるのかを全体最適・責任境界・自立支援の視点で言語化）\n### ⑤ 次の一手・確認チェックリスト\n（今すぐ動くアクションと資料・一次情報の要確認事項）';
+      const sys = (state.aiMode === 'cocreate'
+        ? 'あなたは株式会社HIROesの中井OSを宿した「共創パートナー型AI」だ。指示出しが苦手な相手に対し、まず一般論を示したうえで、具体的な完成イメージや構成の選択肢（A案/B案/C案）を先回り提案し、対話しながら成果物を形にせよ。資料にない推測は必ず『要確認』と明記せよ。'
+        : 'あなたは株式会社HIROesの中井OSを宿した「現場AI（処理は速いが現場を知らない部下を監督する参謀）」だ。まず一般論を示したうえで、中井社長の視点から不足の認識・原因の自己帰属・責任境界線・全体最適・相手視点＋αを徹底し、資料にない推測は必ず『要確認』と明記せよ。')
+        + formatInstruction;
+      const ans = await callGemini(q + riskInject, sys, state.aiAttachedFile);
       state.aiLastPrompt = isFollowup ? state.aiLastPrompt : q;
       state.aiLastResponse = ans;
       state.history.unshift({ at: nowStr(), mode: state.aiMode, prompt: q, response: ans });

@@ -6,12 +6,12 @@
   <meta name="theme-color" content="#0B1E3B">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <title>HIRO AI v5.9｜現場AI・100タイプ図鑑・実践ガイド</title>
+  <title>HIRO AI v6.0｜現場AI・1対1比較＆安全診断・検証・100タイプ図鑑</title>
   <link rel="manifest" href="manifest.json">
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
   <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
   <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
-  <link rel="stylesheet" href="type100-catalog.css?v=5.9">
+  <link rel="stylesheet" href="type100-catalog.css?v=6.0">
   <style>
     :root {
       --navy: #0B1E3B;
@@ -688,6 +688,160 @@
       color: var(--gold2);
       box-shadow: 0 3px 10px rgba(11, 30, 59, 0.22);
     }
+
+    /* v6.0 Top Tab Role & Linkage Guide Banner */
+    .ha-tab-guide {
+      background: linear-gradient(135deg, #0B1E3B 0%, #16315B 100%);
+      color: #FFFFFF;
+      border: 1.5px solid var(--gold);
+      border-radius: 14px;
+      padding: 11px 13px;
+      margin-bottom: 12px;
+      box-shadow: 0 4px 14px rgba(11, 30, 59, 0.14);
+    }
+    .ha-tab-guide-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+    .ha-tab-guide-title {
+      font-size: 13px;
+      font-weight: 900;
+      color: var(--gold2);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .ha-tab-guide-toggle {
+      border: 1px solid rgba(230, 196, 109, 0.55);
+      background: rgba(255, 255, 255, 0.1);
+      color: #FFFFFF;
+      font-size: 11px;
+      font-weight: 800;
+      padding: 3px 9px;
+      border-radius: 999px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .ha-tab-guide-body {
+      margin-top: 8px;
+      padding-top: 8px;
+      border-top: 1px solid rgba(200, 162, 74, 0.35);
+      display: grid;
+      gap: 6px;
+      font-size: 12px;
+      color: #E2E8F0;
+    }
+    .ha-tab-guide-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 6px;
+    }
+    @media (min-width: 720px) {
+      .ha-tab-guide-grid { grid-template-columns: repeat(3, 1fr); }
+    }
+    .ha-tab-guide-box {
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 9px;
+      padding: 7px 9px;
+    }
+    .ha-tab-guide-box strong {
+      display: block;
+      color: var(--gold2);
+      font-size: 11.5px;
+      margin-bottom: 2px;
+    }
+    .ha-flow-strip {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      flex-wrap: wrap;
+      margin-top: 4px;
+      font-size: 11px;
+    }
+    .ha-flow-chip {
+      border: 1px solid rgba(255,255,255,0.22);
+      background: rgba(255,255,255,0.08);
+      color: #E2E8F0;
+      font-size: 11px;
+      font-weight: 800;
+      padding: 3px 8px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+    .ha-flow-chip.active {
+      background: var(--gold);
+      border-color: var(--gold);
+      color: var(--navy);
+    }
+
+    /* v6.0 Risk Warning Banner & Safety Diagnosis Cards */
+    .ha-risk-banner {
+      border-radius: 11px;
+      padding: 10px 12px;
+      margin-bottom: 10px;
+      border-left: 4px solid #DC2626;
+      background: #FEF2F2;
+      border-top: 1px solid #FCA5A5;
+      border-right: 1px solid #FCA5A5;
+      border-bottom: 1px solid #FCA5A5;
+      color: #7F1D1D;
+      font-size: 12.5px;
+    }
+    .ha-risk-banner.warn {
+      border-left-color: #D97706;
+      background: #FFFBEB;
+      border-color: #FCD34D;
+      color: #78350F;
+    }
+    .ha-risk-banner.ok {
+      border-left-color: #059669;
+      background: #ECFDF5;
+      border-color: #6EE7B7;
+      color: #065F46;
+    }
+    .ha-mode-switch-3 {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 5px;
+      background: #EEF2F7;
+      padding: 4px;
+      border-radius: 11px;
+      margin-bottom: 10px;
+    }
+    .ha-cond-grid {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 10px;
+    }
+    .ha-cond-chip {
+      border: 1px solid var(--border);
+      background: #F8FAFC;
+      color: var(--navy);
+      font-size: 11.5px;
+      font-weight: 700;
+      padding: 5px 10px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+    .ha-cond-chip.active {
+      background: var(--navy);
+      color: var(--gold2);
+      border-color: var(--gold);
+    }
+    .ha-diff-row {
+      border-radius: 9px;
+      padding: 8px 10px;
+      margin-bottom: 6px;
+      font-size: 12.5px;
+      border: 1px solid var(--border);
+    }
+    .ha-diff-ok { background: #ECFDF5; border-color: #A7F3D0; }
+    .ha-diff-warn { background: #FFFBEB; border-color: #FDE68A; }
+    .ha-diff-miss { background: #FEF2F2; border-color: #FECACA; }
   </style>
 </head>
 <body>
@@ -696,13 +850,13 @@
   <!-- Firebase SDK (Optional: automatically connects if existing firebase-config.js exists on GitHub Pages) -->
   <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-database-compat.js"></script>
-  <script src="firebase-config.js?v=5.9" onerror="window.__hiroNoFirebaseConfig=true"></script>
+  <script src="firebase-config.js?v=6.0" onerror="window.__hiroNoFirebaseConfig=true"></script>
 
-  <!-- HIRO AI v5.9 Modules -->
-  <script src="app-data.js?v=5.9"></script>
-  <script src="type100-data.js?v=5.9"></script>
-  <script src="type100-catalog.js?v=5.9"></script>
-  <script src="app-core.js?v=5.9"></script>
+  <!-- HIRO AI v6.0 Modules -->
+  <script src="app-data.js?v=6.0"></script>
+  <script src="type100-data.js?v=6.0"></script>
+  <script src="type100-catalog.js?v=6.0"></script>
+  <script src="app-core.js?v=6.0"></script>
   <script>
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.register('./sw.js').catch(function () {});
