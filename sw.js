@@ -1,4 +1,4 @@
-const CACHE_NAME = 'hiro-ai-v57-model-fix';
+const CACHE_NAME = 'hiro-ai-v58-gold';
 const ASSETS = [
   './',
   './index.html',
@@ -40,6 +40,6 @@ self.addEventListener('fetch', event => {
         }
         return res;
       })
-      .catch(() => caches.match(event.request))
+      .catch(() => caches.match(event.request, { ignoreSearch: true }))
   );
 });

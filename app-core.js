@@ -1,5 +1,5 @@
 /**
- * HIRO AI v5.7 コアアプリケーションエンジン（本番セキュリティ・マルチデバイス完全同期版）
+ * HIRO AI v5.8 コアアプリケーションエンジン（本番セキュリティ・マルチデバイス完全同期版）
  * - ログイン認証：起動時は必ずログイン画面（ID＋パスワード／SHA-256ハッシュ照合）
  * - 管理者専用ロック：
  *     1) 赤ペン学習（赤入れ学習）：管理者のみ表示＆編集可（ルールは裏側で全社員の回答へ自動適用）
@@ -13,6 +13,15 @@
  */
 (function (global) {
   'use strict';
+
+  const DEFAULT_MODEL = 'gemini-3.8-flash';
+  function normalizeModelId(m) {
+    const s = String(m || '').trim();
+    if (!s || s === 'gemini-2.5-flash' || s === 'gemini-2.0-flash' || s === 'gemini-3.5-flash') {
+      return 'gemini-3.8-flash';
+    }
+    return s;
+  }
 
   const LS = {
     USERS: 'hiro_ai_v52_users',
@@ -253,18 +262,13 @@
         state.sharedAiConfig = {
           apiKey: String(sharedAi.apiKey || ''),
           workerUrl: String(sharedAi.workerUrl || ''),
-          model: (function(m){
-            if (!m || m === 'gemini-2.5-flash') return 'gemini-3.5-flash';
-            if (m === 'gemini-2.5-pro') return 'gemini-3.1-pro';
-            if (m === 'gemini-2.0-flash') return 'gemini-3.5-flash-lite';
-            return String(m);
-          })(sharedAi.model),
+          model: normalizeModelId(sharedAi.model),
           updatedAt: String(sharedAi.updatedAt || ''),
           updatedBy: String(sharedAi.updatedBy || ''),
         };
         saveJson(LS.SHARED_AI, state.sharedAiConfig);
       } else if (sharedAi === null && !this.lastError && this.ready) {
-        state.sharedAiConfig = { apiKey: '', workerUrl: '', model: 'gemini-3.5-flash', updatedAt: '', updatedBy: '' };
+        state.sharedAiConfig = { apiKey: '', workerUrl: '', model: DEFAULT_MODEL, updatedAt: '', updatedBy: '' };
         localStorage.removeItem(LS.SHARED_AI);
       }
     },
@@ -331,10 +335,12 @@
 
     // Shared Rules & Company-Wide Shared AI Config (Admin writes, all users auto-use)
     personaRules: loadJson(LS.RULES, DEFAULT_RULES),
-    sharedAiConfig: loadJson(LS.SHARED_AI, { apiKey: '', workerUrl: '', model: 'gemini-3.5-flash', updatedAt: '', updatedBy: '' }),
+    sharedAiConfig: loadJson(LS.SHARED_AI, { apiKey: '', workerUrl: '', model: DEFAULT_MODEL, updatedAt: '', updatedBy: '' }),
     adminSummaries: loadJson(LS.SUMMARIES, {}),
     aiTestStatus: '',
     aiTesting: false,
+    lastResolvedModel: '',
+    sharedAiDraft: null,
 
     // Per-user synced workspace
     tab: 'ai', // 'ai' | 'compare' | 'verify' | 'analyze' | 'report' | 'guide'(admin only)
@@ -344,7 +350,7 @@
     settings: {
       apiKey: '',
       workerUrl: '',
-      model: 'gemini-3.5-flash',
+      model: DEFAULT_MODEL,
       syncApiKeyInVault: true,
     },
 
@@ -433,7 +439,7 @@
 
     // 0. Per-user local settings (never shared across accounts on the same device)
     state.settings = Object.assign(
-      { apiKey: '', workerUrl: '', model: 'gemini-3.5-flash', syncApiKeyInVault: true },
+      { apiKey: '', workerUrl: '', model: DEFAULT_MODEL, syncApiKeyInVault: true },
       loadJson(LS.SETTINGS_PREFIX + lid, {})
     );
 
@@ -526,7 +532,7 @@
         source: 'shared',
         workerUrl: shWorker,
         apiKey: shKey,
-        model: String(sh.model || 'gemini-3.5-flash'),
+        model: normalizeModelId(sh.model),
         updatedAt: String(sh.updatedAt || ''),
         updatedBy: String(sh.updatedBy || ''),
       };
@@ -538,7 +544,7 @@
         source: 'personal',
         workerUrl: pWorker,
         apiKey: pKey,
-        model: String(state.settings.model || 'gemini-3.5-flash'),
+        model: normalizeModelId(state.settings.model),
         updatedAt: '',
         updatedBy: '',
       };
@@ -547,7 +553,7 @@
       source: 'demo',
       workerUrl: '',
       apiKey: '',
-      model: String(sh.model || state.settings.model || 'gemini-3.5-flash'),
+      model: normalizeModelId(sh.model || state.settings.model),
       updatedAt: '',
       updatedBy: '',
     };
@@ -568,7 +574,7 @@
 
     const apiKey = String(eff.apiKey || '').trim();
     const workerUrl = String(eff.workerUrl || '').trim();
-    const model = String(eff.model || 'gemini-3.5-flash');
+    const model = normalizeModelId(eff.model || DEFAULT_MODEL);
 
     if (workerUrl || apiKey) {
       const parts = [{ text: promptText }];
@@ -580,17 +586,11 @@
         contents: [{ role: 'user', parts }],
         generationConfig: { temperature: 0.45 },
       };
-      const candidates = workerUrl
-        ? [model]
-        : Array.from(new Set([model, 'gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-3.1-pro']));
 
-      let lastErr = null;
-      for (let i = 0; i < candidates.length; i++) {
-        const mName = candidates[i];
+      const callOneModel = async (mName) => {
         const endpoint = workerUrl
           ? workerUrl.replace('{model}', encodeURIComponent(mName))
           : `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(mName)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-
         const resp = await fetch(endpoint, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -598,14 +598,55 @@
         });
         if (!resp.ok) {
           const errTxt = await resp.text().catch(() => '');
-          lastErr = new Error(`API通信エラー (${resp.status}) ${errTxt.slice(0, 160)}`);
-          if (resp.status === 404 && !workerUrl && i < candidates.length - 1) continue;
-          throw lastErr;
+          const err = new Error(`API通信エラー (${resp.status}) ${errTxt.slice(0, 180)}`);
+          err.status = resp.status;
+          throw err;
         }
         const json = await resp.json();
         const text = json?.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('\n') || json?.text || '';
         if (!text) throw new Error('AIから空の応答が返りました');
+        state.lastResolvedModel = mName;
         return text;
+      };
+
+      const candidates = workerUrl
+        ? [model]
+        : Array.from(new Set([
+            model,
+            'gemini-3.8-flash',
+            'gemini-3.7-flash',
+            'gemini-3.5-flash',
+            'gemini-3.5-flash-lite',
+            'gemini-2.5-pro',
+          ]));
+
+      let lastErr = null;
+      for (let i = 0; i < candidates.length; i++) {
+        try {
+          return await callOneModel(candidates[i]);
+        } catch (err) {
+          lastErr = err;
+          if (err && err.status === 404 && !workerUrl) continue;
+          throw err;
+        }
+      }
+
+      // Dynamic discovery via models.list if all static candidates returned 404
+      if (!workerUrl && apiKey && lastErr && lastErr.status === 404) {
+        try {
+          const listResp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`);
+          if (listResp.ok) {
+            const listJson = await listResp.json();
+            const available = (listJson.models || [])
+              .filter(m => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
+              .map(m => String(m.name || '').replace(/^models\//, ''))
+              .filter(n => n.startsWith('gemini') && !n.includes('tts') && !n.includes('image') && !n.includes('embedding'));
+            const preferred = available.find(n => n.includes('flash') && !n.includes('live')) || available[0];
+            if (preferred && !candidates.includes(preferred)) {
+              return await callOneModel(preferred);
+            }
+          }
+        } catch (_) {}
       }
       throw lastErr || new Error('利用可能なGeminiモデルが見つかりませんでした');
     }
@@ -738,7 +779,7 @@
           <div class="ha-auth-brand">
             <img src="icon-192.png" alt="HIRO AI" class="ha-auth-logo">
             <div>
-              <h1 style="margin:0;font-size:22px;color:#0B1E3B;font-weight:900;">HIRO AI <span style="color:#C8A24A;font-size:13px;">v5.7</span></h1>
+              <h1 style="margin:0;font-size:22px;color:#0B1E3B;font-weight:900;">HIRO AI <span style="color:#C8A24A;font-size:13px;">v5.8</span></h1>
               <div class="ha-small" style="color:#5A6B82;">株式会社HIROes｜現場AI＆プロファイリング</div>
             </div>
           </div>
@@ -1768,26 +1809,28 @@
         </div>
 
         ${state.adminTab === 'ai' ? (() => {
-          const sh = state.sharedAiConfig || {};
+          const sh = Object.assign({}, state.sharedAiConfig || {}, state.sharedAiDraft || {});
           const active = Boolean((sh.workerUrl || '').trim() || (sh.apiKey || '').trim());
           return `
             <div class="ha-modal-sec" style="border:1.5px solid #0B1E3B;">
               <h4>🤖 全社共有AI設定（社長が1回設定すれば全社員がそのまま利用可能）</h4>
               <div class="${active ? 'ha-alert-ok' : 'ha-privacy-box'}" style="margin-bottom:10px;font-size:12px;${active ? '' : 'background:#FFFBEB;border-color:#FCD34D;color:#92400E;'}">
                 ${active
-                  ? `🟢 <strong>全社配信中</strong>（方式：${(sh.workerUrl || '').trim() ? 'Cloudflare Worker URL' : 'Gemini APIキー'} ／ モデル：${esc(sh.model || 'gemini-3.5-flash')}）${sh.updatedAt ? `<br>最終更新：${esc(sh.updatedAt)}` : ''}`
+                  ? `🟢 <strong>全社配信中</strong>（方式：${(sh.workerUrl || '').trim() ? 'Cloudflare Worker URL' : 'Gemini APIキー'} ／ モデル：${esc(sh.model || DEFAULT_MODEL)}）${sh.updatedAt ? `<br>最終更新：${esc(sh.updatedAt)}` : ''}`
                   : '🟡 まだ全社AIは未設定です。下に Gemini APIキー（またはCloudflare Worker URL）を入れて「全社へ保存・即時配信」を押してください。'}
               </div>
               <p class="ha-hint">※一般社員の画面にはAPIキーの入力欄やキー文字列は一切表示されず、ログインするだけで自動的にこのAI設定を使って応答します。</p>
-              <label class="ha-lbl">Gemini APIキー（Google AI Studioで発行した AIza...）</label>
-              <input type="password" id="haSharedApiKey" class="ha-input" value="${esc(sh.apiKey || '')}" placeholder="AIza...">
-              <label class="ha-lbl" style="margin-top:8px;">Cloudflare Worker URL（任意・入力するとこちらを優先使用）</label>
-              <input type="url" id="haSharedWorkerUrl" class="ha-input" value="${esc(sh.workerUrl || '')}" placeholder="https://xxxx.workers.dev">
-              <label class="ha-lbl" style="margin-top:8px;">全社共通の使用モデル</label>
+              <label class="ha-lbl">Gemini APIキー（Google AI Studioの AQ... または AIza...）</label>
+              <input type="password" id="haSharedApiKey" class="ha-input" value="${esc(sh.apiKey || '')}" placeholder="AQ... または AIza...">
+              <label class="ha-lbl" style="margin-top:8px;">Cloudflare Worker URL（任意・空欄のままでOK／入力すると優先使用）</label>
+              <input type="url" id="haSharedWorkerUrl" class="ha-input" value="${esc(sh.workerUrl || '')}" placeholder="https://xxxx.workers.dev（空欄でOK）">
+              <label class="ha-lbl" style="margin-top:8px;">全社共通の使用モデル（404時は利用可能な最新モデルへ自動切替）</label>
               <select id="haSharedModel" class="ha-select">
-                <option value="gemini-3.5-flash" ${['gemini-3.5-flash','gemini-2.5-flash'].includes(sh.model||'gemini-3.5-flash')?'selected':''}>gemini-3.5-flash（推奨・高速＆低コスト）</option>
-                <option value="gemini-3.5-flash-lite" ${['gemini-3.5-flash-lite','gemini-2.0-flash'].includes(sh.model)?'selected':''}>gemini-3.5-flash-lite（超軽量・最速）</option>
-                <option value="gemini-3.1-pro" ${['gemini-3.1-pro','gemini-2.5-pro'].includes(sh.model)?'selected':''}>gemini-3.1-pro（高度推論・図面/契約向け）</option>
+                <option value="gemini-3.8-flash" ${normalizeModelId(sh.model)==='gemini-3.8-flash'?'selected':''}>gemini-3.8-flash（推奨・最新GA・高速＆低コスト）</option>
+                <option value="gemini-3.7-flash" ${normalizeModelId(sh.model)==='gemini-3.7-flash'?'selected':''}>gemini-3.7-flash（安定版・自動ルーティング）</option>
+                <option value="gemini-3.5-flash-lite" ${normalizeModelId(sh.model)==='gemini-3.5-flash-lite'?'selected':''}>gemini-3.5-flash-lite（超軽量・最速）</option>
+                <option value="gemini-3.1-pro-preview" ${normalizeModelId(sh.model)==='gemini-3.1-pro-preview'?'selected':''}>gemini-3.1-pro-preview（高度推論・図面/契約向け）</option>
+                <option value="gemini-2.5-pro" ${normalizeModelId(sh.model)==='gemini-2.5-pro'?'selected':''}>gemini-2.5-pro（安定Pro版）</option>
               </select>
               ${state.aiTestStatus ? `<div class="${state.aiTestStatus.startsWith('✅') ? 'ha-alert-ok' : 'ha-alert-danger'}" style="margin-top:9px;font-size:12px;font-weight:700;">${esc(state.aiTestStatus)}</div>` : ''}
               <div style="display:flex;gap:7px;flex-wrap:wrap;margin-top:11px;">
@@ -1976,7 +2019,7 @@
           <div class="ha-brand">
             <img src="icon-192.png" alt="HIRO AI" class="ha-logo-img">
             <div>
-              <div class="ha-brand-name">HIRO AI <span class="ha-ver">v5.7</span></div>
+              <div class="ha-brand-name">HIRO AI <span class="ha-ver">v5.8</span></div>
               <div class="ha-user-chip">${admin ? '👑' : '👤'} ${esc(u.name)}</div>
             </div>
           </div>
@@ -2184,10 +2227,11 @@
         state.history = [];
         state.gatesChecked = {};
         state.attendProgress = {};
-        state.settings = { apiKey: '', workerUrl: '', model: 'gemini-3.5-flash', syncApiKeyInVault: true };
-        state.sharedAiConfig = { apiKey: '', workerUrl: '', model: 'gemini-3.5-flash', updatedAt: '', updatedBy: '' };
+        state.settings = { apiKey: '', workerUrl: '', model: DEFAULT_MODEL, syncApiKeyInVault: true };
+        state.sharedAiConfig = { apiKey: '', workerUrl: '', model: DEFAULT_MODEL, updatedAt: '', updatedBy: '' };
         localStorage.removeItem(LS.SHARED_AI);
         state.aiTestStatus = '';
+        state.sharedAiDraft = null;
         state.tab = 'ai';
         toast('ログアウトしました');
         render();
@@ -2217,6 +2261,7 @@
         state.activeModal = null;
         state.lastTempPwNote = '';
         state.aiTestStatus = '';
+        state.sharedAiDraft = null;
         render();
       } else if (act === 'admin-tab') {
         if (!isAdmin()) return;
@@ -2373,13 +2418,14 @@
         await FB.pullCore();
         state.adminTab = 'ai';
         state.aiTestStatus = '';
+        state.sharedAiDraft = null;
         state.activeModal = 'admin';
         render();
       } else if (act === 'save-shared-ai') {
         if (!isAdmin()) return;
         const apiKey = (root.querySelector('#haSharedApiKey')?.value || '').trim();
         const workerUrl = (root.querySelector('#haSharedWorkerUrl')?.value || '').trim();
-        const model = root.querySelector('#haSharedModel')?.value || 'gemini-3.5-flash';
+        const model = root.querySelector('#haSharedModel')?.value || DEFAULT_MODEL;
         if (!apiKey && !workerUrl) {
           toast('Gemini APIキー または Cloudflare Worker URL を入力してください');
           return;
@@ -2392,6 +2438,7 @@
           updatedBy: currentUser()?.name || '管理者',
         };
         state.sharedAiConfig = cfg;
+        state.sharedAiDraft = null;
         saveJson(LS.SHARED_AI, cfg);
         const ok = await FB.pushSharedAiConfig(cfg);
         if (ok) {
@@ -2406,7 +2453,8 @@
         if (!isAdmin()) return;
         const apiKey = (root.querySelector('#haSharedApiKey')?.value || '').trim();
         const workerUrl = (root.querySelector('#haSharedWorkerUrl')?.value || '').trim();
-        const model = root.querySelector('#haSharedModel')?.value || 'gemini-3.5-flash';
+        const model = normalizeModelId(root.querySelector('#haSharedModel')?.value || DEFAULT_MODEL);
+        state.sharedAiDraft = { apiKey, workerUrl, model };
         if (!apiKey && !workerUrl) {
           state.aiTestStatus = '⚠️ テストするGemini APIキーまたはWorker URLを入力してください。';
           render();
@@ -2422,7 +2470,9 @@
             null,
             { apiKey, workerUrl, model, source: 'shared' }
           );
-          state.aiTestStatus = `✅ 接続テスト成功！（応答：${reply.trim().slice(0, 40)}）このまま「全社へ保存・即時配信」を押してください。`;
+          const usedM = state.lastResolvedModel || model;
+          state.sharedAiDraft = { apiKey, workerUrl, model: usedM };
+          state.aiTestStatus = `✅ 接続テスト成功！（モデル：${usedM} ／ 応答：${reply.trim().slice(0, 40)}）このまま「全社へ保存・即時配信」を押してください。`;
           toast('✅ AI接続テスト成功！');
         } catch (err) {
           state.aiTestStatus = `❌ 接続テスト失敗：${err.message}`;
@@ -2433,10 +2483,11 @@
       } else if (act === 'clear-shared-ai') {
         if (!isAdmin()) return;
         if (!global.confirm('全社共有AI設定をクリアしますか？（全社員がデモ応答モードに戻ります）')) return;
-        state.sharedAiConfig = { apiKey: '', workerUrl: '', model: 'gemini-3.5-flash', updatedAt: '', updatedBy: '' };
+        state.sharedAiConfig = { apiKey: '', workerUrl: '', model: DEFAULT_MODEL, updatedAt: '', updatedBy: '' };
         localStorage.removeItem(LS.SHARED_AI);
         await FB.deleteNode('sharedAiConfig');
         state.aiTestStatus = '';
+        state.sharedAiDraft = null;
         toast('全社共有AI設定をクリアしました');
         render();
 
@@ -2485,7 +2536,6 @@
         state.cmpLoading = false; render();
       } else if (act === 'reset-gates') {
         state.gatesChecked = {};
-        state.attendProgress = {};
         await saveCurrentUserWorkspace();
         render();
       } else if (act === 'copy-tpl') {
