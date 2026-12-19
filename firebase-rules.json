@@ -5,6 +5,10 @@
         ".read": true,
         ".write": true
       },
+      "sharedAiConfig": {
+        ".read": true,
+        ".write": true
+      },
       "users": {
         "$loginId": {
           ".read": true,

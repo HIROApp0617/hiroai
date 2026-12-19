@@ -1,4 +1,4 @@
-const CACHE_NAME = 'hiro-ai-v55-iconfix';
+const CACHE_NAME = 'hiro-ai-v56-shared-ai';
 const ASSETS = [
   './',
   './index.html',

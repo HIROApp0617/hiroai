@@ -1,5 +1,5 @@
 /**
- * HIRO AI v5.5 コアアプリケーションエンジン（本番セキュリティ・マルチデバイス完全同期版）
+ * HIRO AI v5.6 コアアプリケーションエンジン（本番セキュリティ・マルチデバイス完全同期版）
  * - ログイン認証：起動時は必ずログイン画面（ID＋パスワード／SHA-256ハッシュ照合）
  * - 管理者専用ロック：
  *     1) 赤ペン学習（赤入れ学習）：管理者のみ表示＆編集可（ルールは裏側で全社員の回答へ自動適用）
@@ -22,6 +22,7 @@
     WS_PREFIX: 'hiro_ai_v52_ws_',
     VAULT_PREFIX: 'hiro_ai_v52_vault_',
     SUMMARIES: 'hiro_ai_v52_admin_summaries',
+    SHARED_AI: 'hiro_ai_v56_shared_ai',
   };
 
   function loadJson(key, fb) {
@@ -232,9 +233,10 @@
       return false;
     },
     async pullCore() {
-      const [usersObj, rules] = await Promise.all([
+      const [usersObj, rules, sharedAi] = await Promise.all([
         this.getNode('users'),
         this.getNode('personaRules'),
+        this.getNode('sharedAiConfig'),
       ]);
       if (usersObj && typeof usersObj === 'object') {
         const remoteList = Object.values(usersObj).filter(u => u && u.loginId);
@@ -247,6 +249,22 @@
         state.personaRules = rules;
         saveJson(LS.RULES, rules);
       }
+      if (sharedAi && typeof sharedAi === 'object') {
+        state.sharedAiConfig = {
+          apiKey: String(sharedAi.apiKey || ''),
+          workerUrl: String(sharedAi.workerUrl || ''),
+          model: String(sharedAi.model || 'gemini-2.5-flash'),
+          updatedAt: String(sharedAi.updatedAt || ''),
+          updatedBy: String(sharedAi.updatedBy || ''),
+        };
+        saveJson(LS.SHARED_AI, state.sharedAiConfig);
+      } else if (sharedAi === null && !this.lastError && this.ready) {
+        state.sharedAiConfig = { apiKey: '', workerUrl: '', model: 'gemini-2.5-flash', updatedAt: '', updatedBy: '' };
+        localStorage.removeItem(LS.SHARED_AI);
+      }
+    },
+    async pushSharedAiConfig(cfg) {
+      return this.putNode('sharedAiConfig', cfg);
     },
     async pullAdminSummaries() {
       if (!isAdmin()) return;
@@ -306,9 +324,12 @@
     users: loadJson(LS.USERS, []),
     session: loadJson(LS.SESSION, null), // { loginId, role, vaultSecret }
 
-    // Shared Rules (Admin writes, all users read)
+    // Shared Rules & Company-Wide Shared AI Config (Admin writes, all users auto-use)
     personaRules: loadJson(LS.RULES, DEFAULT_RULES),
+    sharedAiConfig: loadJson(LS.SHARED_AI, { apiKey: '', workerUrl: '', model: 'gemini-2.5-flash', updatedAt: '', updatedBy: '' }),
     adminSummaries: loadJson(LS.SUMMARIES, {}),
+    aiTestStatus: '',
+    aiTesting: false,
 
     // Per-user synced workspace
     tab: 'ai', // 'ai' | 'compare' | 'verify' | 'analyze' | 'report' | 'guide'(admin only)
@@ -489,17 +510,60 @@
   }
 
   // ============================================================================
-  // Gemini API Caller
+  // Effective AI Config & Gemini API Caller (Company-Wide Shared First)
   // ============================================================================
-  async function callGemini(promptText, systemPrompt, attachment) {
+  function getEffectiveAiConfig() {
+    const sh = state.sharedAiConfig || {};
+    const shWorker = String(sh.workerUrl || '').trim();
+    const shKey = String(sh.apiKey || '').trim();
+    if (shWorker || shKey) {
+      return {
+        source: 'shared',
+        workerUrl: shWorker,
+        apiKey: shKey,
+        model: String(sh.model || 'gemini-2.5-flash'),
+        updatedAt: String(sh.updatedAt || ''),
+        updatedBy: String(sh.updatedBy || ''),
+      };
+    }
+    const pWorker = String(state.settings.workerUrl || '').trim();
+    const pKey = String(state.settings.apiKey || '').trim();
+    if (pWorker || pKey) {
+      return {
+        source: 'personal',
+        workerUrl: pWorker,
+        apiKey: pKey,
+        model: String(state.settings.model || 'gemini-2.5-flash'),
+        updatedAt: '',
+        updatedBy: '',
+      };
+    }
+    return {
+      source: 'demo',
+      workerUrl: '',
+      apiKey: '',
+      model: String(sh.model || state.settings.model || 'gemini-2.5-flash'),
+      updatedAt: '',
+      updatedBy: '',
+    };
+  }
+
+  async function callGemini(promptText, systemPrompt, attachment, overrideCfg) {
     const rulesText = state.personaRules.length
       ? '\n\n【最優先・赤入れ学習ルール（中井OS）】\n' + state.personaRules.map((r, i) => `${i + 1}. ${r.text}`).join('\n')
       : '';
     const fullSystem = (systemPrompt || '') + rulesText;
 
-    const apiKey = (state.settings.apiKey || '').trim();
-    const workerUrl = (state.settings.workerUrl || '').trim();
-    const model = state.settings.model || 'gemini-2.5-flash';
+    let eff = overrideCfg || getEffectiveAiConfig();
+    if (!overrideCfg && eff.source === 'demo' && FB.ready) {
+      // Check latest shared config from cloud automatically in case admin just configured it
+      await FB.pullCore();
+      eff = getEffectiveAiConfig();
+    }
+
+    const apiKey = String(eff.apiKey || '').trim();
+    const workerUrl = String(eff.workerUrl || '').trim();
+    const model = String(eff.model || 'gemini-2.5-flash');
 
     if (workerUrl || apiKey) {
       const parts = [{ text: promptText }];
@@ -512,7 +576,7 @@
         generationConfig: { temperature: 0.45 },
       };
       const endpoint = workerUrl
-        ? workerUrl
+        ? workerUrl.replace('{model}', encodeURIComponent(model))
         : `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
 
       const resp = await fetch(endpoint, {
@@ -522,7 +586,7 @@
       });
       if (!resp.ok) {
         const errTxt = await resp.text().catch(() => '');
-        throw new Error(`API通信エラー (${resp.status}) ${errTxt.slice(0, 120)}`);
+        throw new Error(`API通信エラー (${resp.status}) ${errTxt.slice(0, 140)}`);
       }
       const json = await resp.json();
       const text = json?.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('\n') || json?.text || '';
@@ -531,11 +595,14 @@
     }
 
     await new Promise(r => setTimeout(r, 360));
+    const demoNote = isAdmin()
+      ? '※👑管理 →「🤖 全社AI」からGemini APIキーまたはWorker URLを1回登録すると、全社員の端末で実AIがそのまま使えるようになります。'
+      : '※管理者が全社共有AIを設定すると、そのまま実AIが自動で応答するようになります。';
     const appliedRules = state.personaRules.map((r, i) => `- 学習ルール${i + 1}適用：${r.text}`).join('\n');
     if (state.aiMode === 'cocreate') {
-      return `## 🤝 共創パートナー型・3案ご提案（デモ応答）\n※⚙️設定からGemini APIキーを登録すると実AIがリアルタイム応答します。\n\n**入力テーマ**：${promptText.slice(0, 120)}\n\n### まずは方向性を3案から選んでください\n- **A案（現場スピード最優先・シンプル型）**：スマホ片手で3タップ以内に終わる最小構成。入力項目を削ぎ落とし、まず現場で定着させる案。\n- **B案（バランス標準・中井OS準拠型）**：前提逆質問→60点たたき台→Rank S/A検証ゲートを組み込んだ王道運用案。\n- **C案（仕組み化・全社横展開型）**：定型プロンプト・CSV/Excel出力・管理者チェックまで一体化し、誰でも同じ品質を出せる案。\n\n### 次に返してほしい一言\n「B案ベースで、現場の職人が迷わないように文字を減らして60点のたたき台を出して」のように反応を返してください。\n\n### 反映中の社長OSルール\n${appliedRules || '- ルール未登録'}`;
+      return `## 🤝 共創パートナー型・3案ご提案（デモ応答）\n${demoNote}\n\n**入力テーマ**：${promptText.slice(0, 120)}\n\n### まずは方向性を3案から選んでください\n- **A案（現場スピード最優先・シンプル型）**：スマホ片手で3タップ以内に終わる最小構成。入力項目を削ぎ落とし、まず現場で定着させる案。\n- **B案（バランス標準・中井OS準拠型）**：前提逆質問→60点たたき台→Rank S/A検証ゲートを組み込んだ王道運用案。\n- **C案（仕組み化・全社横展開型）**：定型プロンプト・CSV/Excel出力・管理者チェックまで一体化し、誰でも同じ品質を出せる案。\n\n### 次に返してほしい一言\n「B案ベースで、現場の職人が迷わないように文字を減らして60点のたたき台を出して」のように反応を返してください。\n\n### 反映中の社長OSルール\n${appliedRules || '- ルール未登録'}`;
     }
-    return `## 🏗️ 中井OS 現場AI 壁打ち分析（デモ応答）\n※⚙️設定からGemini APIキーを登録すると実AIがリアルタイム応答します。\n\n**相談内容**：${promptText.slice(0, 120)}\n\n### 1. 不足の認識（まず確認すべき前提3点）\n- 対象資料（図面・特記仕様書・見積内訳書）は設計変更反映済みの最新版か？【要確認】\n- 材工共か手間のみか、養生・廃材処分・小運搬の付帯区分が明記されているか？【要確認】\n- 発注者・居住者への影響（作業時間・騒音・検査日程）と最終責任境界はどこか？\n\n### 2. 責任境界線と次の一手\n- 発言・段取り・拾い漏れの責任は自社で即回収し、傷が浅いうちに事実ベースで報告・是正する。\n- 下の「第2手・壁打ち追撃」ボタンで、LINE文面化や付帯リスク炙り出しへ進めてください。\n\n### 3. 反映中の社長OSルール\n${appliedRules || '- ルール未登録'}`;
+    return `## 🏗️ 中井OS 現場AI 壁打ち分析（デモ応答）\n${demoNote}\n\n**相談内容**：${promptText.slice(0, 120)}\n\n### 1. 不足の認識（まず確認すべき前提3点）\n- 対象資料（図面・特記仕様書・見積内訳書）は設計変更反映済みの最新版か？【要確認】\n- 材工共か手間のみか、養生・廃材処分・小運搬の付帯区分が明記されているか？【要確認】\n- 発注者・居住者への影響（作業時間・騒音・検査日程）と最終責任境界はどこか？\n\n### 2. 責任境界線と次の一手\n- 発言・段取り・拾い漏れの責任は自社で即回収し、傷が浅いうちに事実ベースで報告・是正する。\n- 下の「第2手・壁打ち追撃」ボタンで、LINE文面化や付帯リスク炙り出しへ進めてください。\n\n### 3. 反映中の社長OSルール\n${appliedRules || '- ルール未登録'}`;
   }
 
   // ============================================================================
@@ -655,7 +722,7 @@
           <div class="ha-auth-brand">
             <img src="icon-192.png" alt="HIRO AI" class="ha-auth-logo">
             <div>
-              <h1 style="margin:0;font-size:22px;color:#0B1E3B;font-weight:900;">HIRO AI <span style="color:#C8A24A;font-size:13px;">v5.5</span></h1>
+              <h1 style="margin:0;font-size:22px;color:#0B1E3B;font-weight:900;">HIRO AI <span style="color:#C8A24A;font-size:13px;">v5.6</span></h1>
               <div class="ha-small" style="color:#5A6B82;">株式会社HIROes｜現場AI＆プロファイリング</div>
             </div>
           </div>
@@ -1614,7 +1681,7 @@
 
     if (state.activeModal === 'admin') {
       if (!isAdmin()) { state.activeModal = null; return ''; }
-      title = '👑 管理者パネル（承認・ID/PW管理・赤ペン学習・社員サマリー）';
+      title = '👑 管理者パネル（全社AI配信・社員承認・赤ペン学習・診断）';
       const pendingUsers = state.users.filter(u => !u.approved);
       const approvedUsers = state.users.filter(u => u.approved);
 
@@ -1661,23 +1728,60 @@
       body = `
         ${FB.lastError === 'permission_denied' ? '<div class="ha-alert-danger" style="margin-bottom:10px;font-size:12px;"><strong>⚠️ Firebaseルール未設定（他デバイス同期停止中）：</strong>Firebaseコンソール → Realtime Database → ルール に同梱の <code>firebase-rules.json</code> を貼り付けて「公開」してください。</div>' : ''}
         <div class="ha-modal-sec" style="border:1.5px solid #C8A24A;background:#FFFDF5;">
-          <h4>🔒 管理者専用ロック状況（一般社員は完全非表示・アクセス不可）</h4>
+          <h4>🔒 管理者専用ロック ＆ 全社共有AIステータス</h4>
           <div class="ha-small" style="display:grid;gap:3px;margin-bottom:8px;">
-            <div>✅ 赤ペン学習（管理者のみ編集／ルールは裏側で全社員のAI回答へ自動適用）</div>
-            <div>✅ 全100タイプ図鑑＆10×10マトリクス（管理者のみ閲覧）</div>
-            <div>✅ AI活用ガイド・課金タイミング・他社AI料金＆選定リスト（管理者のみ閲覧）</div>
+            <div>${(() => {
+              const eff = getEffectiveAiConfig();
+              return eff.source === 'shared'
+                ? `🟢 <strong>全社共有AI 配信中</strong>（${eff.workerUrl ? 'Cloudflare Worker' : 'Gemini APIキー'}／${esc(eff.model)}）※全社員設定不要`
+                : '🟡 <strong>全社共有AI 未設定</strong>（下の「🤖 全社AI」タブから1回登録すれば全社員が使えます）';
+            })()}</div>
+            <div>✅ 赤ペン学習・100タイプ図鑑・3分割ガイド＆他社AI比較：すべて管理者専用ロック中</div>
           </div>
           <div style="display:flex;gap:6px;flex-wrap:wrap;">
-            <button type="button" class="ha-btn ha-btn-sm ha-btn-gold" data-act="open-type100" data-mode="catalog">🧩 100タイプ図鑑を開く</button>
-            <button type="button" class="ha-btn ha-btn-sm ha-btn-navy" data-act="admin-go-guide">📖 管理者ガイド＆他社AI比較</button>
+            <button type="button" class="ha-btn ha-btn-sm ha-btn-gold" data-act="open-type100" data-mode="catalog">🧩 100タイプ図鑑</button>
+            <button type="button" class="ha-btn ha-btn-sm ha-btn-navy" data-act="admin-go-guide">📖 3分割ガイド</button>
           </div>
         </div>
 
-        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:10px;">
-          <button type="button" class="ha-btn ha-btn-sm ${state.adminTab==='users'?'ha-btn-navy':''}" style="justify-content:center;" data-act="admin-tab" data-tab="users">👥 社員(${state.users.length})</button>
-          <button type="button" class="ha-btn ha-btn-sm ${state.adminTab==='rules'?'ha-btn-navy':''}" style="justify-content:center;" data-act="admin-tab" data-tab="rules">✍️ 赤ペン(${state.personaRules.length})</button>
-          <button type="button" class="ha-btn ha-btn-sm ${state.adminTab==='summaries'?'ha-btn-navy':''}" style="justify-content:center;" data-act="admin-tab" data-tab="summaries">📊 診断(${sumEntries.length})</button>
+        <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:5px;margin-bottom:10px;">
+          <button type="button" class="ha-btn ha-btn-sm ${state.adminTab==='ai'?'ha-btn-navy':''}" style="justify-content:center;padding:6px 3px;font-size:11px;" data-act="admin-tab" data-tab="ai">🤖 全社AI</button>
+          <button type="button" class="ha-btn ha-btn-sm ${state.adminTab==='users'?'ha-btn-navy':''}" style="justify-content:center;padding:6px 3px;font-size:11px;" data-act="admin-tab" data-tab="users">👥 社員(${state.users.length})</button>
+          <button type="button" class="ha-btn ha-btn-sm ${state.adminTab==='rules'?'ha-btn-navy':''}" style="justify-content:center;padding:6px 3px;font-size:11px;" data-act="admin-tab" data-tab="rules">✍️ 赤ペン(${state.personaRules.length})</button>
+          <button type="button" class="ha-btn ha-btn-sm ${state.adminTab==='summaries'?'ha-btn-navy':''}" style="justify-content:center;padding:6px 3px;font-size:11px;" data-act="admin-tab" data-tab="summaries">📊 診断(${sumEntries.length})</button>
         </div>
+
+        ${state.adminTab === 'ai' ? (() => {
+          const sh = state.sharedAiConfig || {};
+          const active = Boolean((sh.workerUrl || '').trim() || (sh.apiKey || '').trim());
+          return `
+            <div class="ha-modal-sec" style="border:1.5px solid #0B1E3B;">
+              <h4>🤖 全社共有AI設定（社長が1回設定すれば全社員がそのまま利用可能）</h4>
+              <div class="${active ? 'ha-alert-ok' : 'ha-privacy-box'}" style="margin-bottom:10px;font-size:12px;${active ? '' : 'background:#FFFBEB;border-color:#FCD34D;color:#92400E;'}">
+                ${active
+                  ? `🟢 <strong>全社配信中</strong>（方式：${(sh.workerUrl || '').trim() ? 'Cloudflare Worker URL' : 'Gemini APIキー'} ／ モデル：${esc(sh.model || 'gemini-2.5-flash')}）${sh.updatedAt ? `<br>最終更新：${esc(sh.updatedAt)}` : ''}`
+                  : '🟡 まだ全社AIは未設定です。下に Gemini APIキー（またはCloudflare Worker URL）を入れて「全社へ保存・即時配信」を押してください。'}
+              </div>
+              <p class="ha-hint">※一般社員の画面にはAPIキーの入力欄やキー文字列は一切表示されず、ログインするだけで自動的にこのAI設定を使って応答します。</p>
+              <label class="ha-lbl">Gemini APIキー（Google AI Studioで発行した AIza...）</label>
+              <input type="password" id="haSharedApiKey" class="ha-input" value="${esc(sh.apiKey || '')}" placeholder="AIza...">
+              <label class="ha-lbl" style="margin-top:8px;">Cloudflare Worker URL（任意・入力するとこちらを優先使用）</label>
+              <input type="url" id="haSharedWorkerUrl" class="ha-input" value="${esc(sh.workerUrl || '')}" placeholder="https://xxxx.workers.dev">
+              <label class="ha-lbl" style="margin-top:8px;">全社共通の使用モデル</label>
+              <select id="haSharedModel" class="ha-select">
+                <option value="gemini-2.5-flash" ${(sh.model||'gemini-2.5-flash')==='gemini-2.5-flash'?'selected':''}>gemini-2.5-flash（推奨・高速＆低コスト）</option>
+                <option value="gemini-2.5-pro" ${sh.model==='gemini-2.5-pro'?'selected':''}>gemini-2.5-pro（高度推論・図面/契約向け）</option>
+                <option value="gemini-2.0-flash" ${sh.model==='gemini-2.0-flash'?'selected':''}>gemini-2.0-flash</option>
+              </select>
+              ${state.aiTestStatus ? `<div class="${state.aiTestStatus.startsWith('✅') ? 'ha-alert-ok' : 'ha-alert-danger'}" style="margin-top:9px;font-size:12px;font-weight:700;">${esc(state.aiTestStatus)}</div>` : ''}
+              <div style="display:flex;gap:7px;flex-wrap:wrap;margin-top:11px;">
+                <button type="button" class="ha-btn ha-btn-gold" style="flex:1;justify-content:center;" data-act="save-shared-ai">💾 全社へ保存・即時配信</button>
+                <button type="button" class="ha-btn ha-btn-navy" data-act="test-shared-ai" ${state.aiTesting ? 'disabled' : ''}>${state.aiTesting ? '⏳ テスト中...' : '🧪 接続テスト'}</button>
+              </div>
+              ${active ? `<div style="margin-top:8px;text-align:right;"><button type="button" class="ha-btn ha-btn-sm" style="color:#B91C1C;" data-act="clear-shared-ai">🗑️ 全社共有設定をクリア</button></div>` : ''}
+            </div>
+          `;
+        })() : ''}
 
         ${state.lastTempPwNote ? `<div class="ha-alert-ok" style="margin-bottom:10px;font-size:12.5px;">${esc(state.lastTempPwNote)}</div>` : ''}
 
@@ -1734,27 +1838,27 @@
         : '<p class="ha-hint">まだ履歴はありません。</p>';
     } else if (state.activeModal === 'settings') {
       const u = currentUser();
-      title = '⚙️ 設定（Gemini API・パスワード変更・同期確認）';
+      const eff = getEffectiveAiConfig();
+      title = '⚙️ 設定（AI状態・パスワード変更・同期確認）';
       body = `
         <div class="ha-modal-sec">
-          <h4>🤖 Gemini API 連携設定</h4>
-          <label class="ha-lbl">Gemini APIキー</label>
-          <input type="password" id="haSetApiKey" class="ha-input" value="${esc(state.settings.apiKey || '')}" placeholder="AIza...">
-          <label class="ha-lbl" style="margin-top:8px;">Cloudflare Worker URL（任意・優先）</label>
-          <input type="url" id="haSetWorkerUrl" class="ha-input" value="${esc(state.settings.workerUrl || '')}" placeholder="https://xxxx.workers.dev">
-          <label class="ha-lbl" style="margin-top:8px;">使用モデル</label>
-          <select id="haSetModel" class="ha-select">
-            <option value="gemini-2.5-flash" ${state.settings.model==='gemini-2.5-flash'?'selected':''}>gemini-2.5-flash（推奨・高速）</option>
-            <option value="gemini-2.5-pro" ${state.settings.model==='gemini-2.5-pro'?'selected':''}>gemini-2.5-pro（高度推論）</option>
-            <option value="gemini-2.0-flash" ${state.settings.model==='gemini-2.0-flash'?'selected':''}>gemini-2.0-flash</option>
-          </select>
-          <label style="display:flex;align-items:center;gap:6px;margin-top:8px;font-size:12px;font-weight:700;">
-            <input type="checkbox" id="haSetSyncKey" ${state.settings.syncApiKeyInVault ? 'checked' : ''}>
-            APIキーも本人専用暗号化Vaultへ保存し、他デバイスへ自動引き継ぎする
-          </label>
-          <div style="margin-top:10px;display:flex;justify-content:flex-end;">
-            <button type="button" class="ha-btn ha-btn-gold ha-btn-sm" data-act="save-settings">💾 API・モデル設定を保存</button>
-          </div>
+          <h4>🤖 現場AI 接続状態（全社共有）</h4>
+          ${eff.source === 'shared' ? `
+            <div class="ha-alert-ok" style="font-size:12.5px;">
+              <strong>🟢 会社共有AIが有効です（設定不要で利用可能）</strong><br>
+              使用モデル：${esc(eff.model)}${isAdmin() ? ` ｜ 方式：${eff.workerUrl ? 'Cloudflare Worker URL' : 'Gemini APIキー'}` : ''}
+            </div>
+          ` : `
+            <div class="ha-privacy-box" style="margin-bottom:0;background:#FFFBEB;border-color:#FCD34D;color:#92400E;">
+              <strong>🟡 全社共有AIは未設定です（現在はデモ応答モード）</strong><br>
+              ${isAdmin() ? '管理画面の「🤖 全社AI」から1回登録すると全社員がそのまま使えるようになります。' : '管理者が全社AIを設定すると、そのまま自動で使えるようになります。'}
+            </div>
+          `}
+          ${isAdmin() ? `
+            <div style="margin-top:9px;">
+              <button type="button" class="ha-btn ha-btn-gold ha-btn-sm" style="width:100%;justify-content:center;" data-act="open-admin-ai">👑 管理画面で全社共有AIを設定・変更する</button>
+            </div>
+          ` : ''}
         </div>
 
         <div class="ha-modal-sec">
@@ -1856,7 +1960,7 @@
           <div class="ha-brand">
             <img src="icon-192.png" alt="HIRO AI" class="ha-logo-img">
             <div>
-              <div class="ha-brand-name">HIRO AI <span class="ha-ver">v5.5</span></div>
+              <div class="ha-brand-name">HIRO AI <span class="ha-ver">v5.6</span></div>
               <div class="ha-user-chip">${admin ? '👑' : '👤'} ${esc(u.name)}</div>
             </div>
           </div>
@@ -2065,6 +2169,9 @@
         state.gatesChecked = {};
         state.attendProgress = {};
         state.settings = { apiKey: '', workerUrl: '', model: 'gemini-2.5-flash', syncApiKeyInVault: true };
+        state.sharedAiConfig = { apiKey: '', workerUrl: '', model: 'gemini-2.5-flash', updatedAt: '', updatedBy: '' };
+        localStorage.removeItem(LS.SHARED_AI);
+        state.aiTestStatus = '';
         state.tab = 'ai';
         toast('ログアウトしました');
         render();
@@ -2093,6 +2200,7 @@
       } else if (act === 'close-modal') {
         state.activeModal = null;
         state.lastTempPwNote = '';
+        state.aiTestStatus = '';
         render();
       } else if (act === 'admin-tab') {
         if (!isAdmin()) return;
@@ -2243,17 +2351,80 @@
         toast('ユーザーを削除しました');
         render();
 
-      // --- SETTINGS & PASSWORD CHANGE ---
-      } else if (act === 'save-settings') {
-        state.settings.apiKey = (root.querySelector('#haSetApiKey')?.value || '').trim();
-        state.settings.workerUrl = (root.querySelector('#haSetWorkerUrl')?.value || '').trim();
-        state.settings.model = root.querySelector('#haSetModel')?.value || 'gemini-2.5-flash';
-        state.settings.syncApiKeyInVault = Boolean(root.querySelector('#haSetSyncKey')?.checked);
-        const curU = currentUser(); if (curU) saveJson(LS.SETTINGS_PREFIX + normId(curU.loginId), state.settings);
-        await saveCurrentUserWorkspace();
-        await saveCurrentUserVault();
-        toast('設定を保存＆クラウド同期しました');
+      // --- ADMIN COMPANY-WIDE SHARED AI CONFIG ---
+      } else if (act === 'open-admin-ai') {
+        if (!isAdmin()) return;
+        await FB.pullCore();
+        state.adminTab = 'ai';
+        state.aiTestStatus = '';
+        state.activeModal = 'admin';
         render();
+      } else if (act === 'save-shared-ai') {
+        if (!isAdmin()) return;
+        const apiKey = (root.querySelector('#haSharedApiKey')?.value || '').trim();
+        const workerUrl = (root.querySelector('#haSharedWorkerUrl')?.value || '').trim();
+        const model = root.querySelector('#haSharedModel')?.value || 'gemini-2.5-flash';
+        if (!apiKey && !workerUrl) {
+          toast('Gemini APIキー または Cloudflare Worker URL を入力してください');
+          return;
+        }
+        const cfg = {
+          apiKey,
+          workerUrl,
+          model,
+          updatedAt: nowStr(),
+          updatedBy: currentUser()?.name || '管理者',
+        };
+        state.sharedAiConfig = cfg;
+        saveJson(LS.SHARED_AI, cfg);
+        const ok = await FB.pushSharedAiConfig(cfg);
+        if (ok) {
+          state.aiTestStatus = '✅ 全社共有AIをクラウドへ保存・配信しました！全社員の端末でそのまま使えます。';
+          toast('🤖 全社共有AIを保存・配信しました！');
+        } else {
+          state.aiTestStatus = '⚠️ 端末には保存しましたがクラウド同期に失敗しました。Firebaseルールを確認してください。';
+          toast('クラウド保存に失敗しました');
+        }
+        render();
+      } else if (act === 'test-shared-ai') {
+        if (!isAdmin()) return;
+        const apiKey = (root.querySelector('#haSharedApiKey')?.value || '').trim();
+        const workerUrl = (root.querySelector('#haSharedWorkerUrl')?.value || '').trim();
+        const model = root.querySelector('#haSharedModel')?.value || 'gemini-2.5-flash';
+        if (!apiKey && !workerUrl) {
+          state.aiTestStatus = '⚠️ テストするGemini APIキーまたはWorker URLを入力してください。';
+          render();
+          return;
+        }
+        state.aiTesting = true;
+        state.aiTestStatus = '';
+        render();
+        try {
+          const reply = await callGemini(
+            '接続テストです。「HIRO AI 接続OK」とだけ短く返答してください。',
+            '接続テスト。指示通りに短く返答せよ。',
+            null,
+            { apiKey, workerUrl, model, source: 'shared' }
+          );
+          state.aiTestStatus = `✅ 接続テスト成功！（応答：${reply.trim().slice(0, 40)}）このまま「全社へ保存・即時配信」を押してください。`;
+          toast('✅ AI接続テスト成功！');
+        } catch (err) {
+          state.aiTestStatus = `❌ 接続テスト失敗：${err.message}`;
+          toast('接続テストに失敗しました');
+        }
+        state.aiTesting = false;
+        render();
+      } else if (act === 'clear-shared-ai') {
+        if (!isAdmin()) return;
+        if (!global.confirm('全社共有AI設定をクリアしますか？（全社員がデモ応答モードに戻ります）')) return;
+        state.sharedAiConfig = { apiKey: '', workerUrl: '', model: 'gemini-2.5-flash', updatedAt: '', updatedBy: '' };
+        localStorage.removeItem(LS.SHARED_AI);
+        await FB.deleteNode('sharedAiConfig');
+        state.aiTestStatus = '';
+        toast('全社共有AI設定をクリアしました');
+        render();
+
+      // --- PASSWORD CHANGE ---
       } else if (act === 'change-my-pw') {
         const u = currentUser();
         if (!u) return;
@@ -2438,7 +2609,7 @@
       if (state.history.length > 30) state.history.length = 30;
       await saveCurrentUserWorkspace();
     } catch (err) {
-      state.aiLastResponse = `⚠️ エラーが発生しました：${err.message}\n\n⚙️設定からGemini APIキーまたはWorker URLを確認してください。`;
+      state.aiLastResponse = `⚠️ エラーが発生しました：${err.message}\n\n管理者の「👑管理 → 🤖全社AI」でAPIキーまたはWorker URLの接続テストを確認してください。`;
     }
     state.aiLoading = false;
     render();
