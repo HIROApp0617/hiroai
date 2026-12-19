@@ -1,5 +1,5 @@
 /**
- * HIRO AI v6.0 コアアプリケーションエンジン（本番セキュリティ・マルチデバイス完全同期版）
+ * HIRO AI v6.1 コアアプリケーションエンジン（本番セキュリティ・マルチデバイス完全同期版）
  * - ログイン認証：起動時は必ずログイン画面（ID＋パスワード／SHA-256ハッシュ照合）
  * - 管理者専用ロック：
  *     1) 赤ペン学習（赤入れ学習）：管理者のみ表示＆編集可（ルールは裏側で全社員の回答へ自動適用）
@@ -160,6 +160,244 @@
     } catch (_) {
       return null;
     }
+  }
+
+
+  // ============================================================================
+  // Universal Client-Side File Loader (Zero-CDN: PDF / Image / XLSX / DOCX / CSV / TXT)
+  // ============================================================================
+  const UNIVERSAL_ACCEPT = 'image/*,.pdf,.xlsx,.xlsm,.docx,.csv,.tsv,.txt,.md,.json,.xml';
+
+  function decodeTextSmart(arrayBuffer) {
+    try {
+      return new TextDecoder('utf-8', { fatal: true }).decode(arrayBuffer);
+    } catch (_) {
+      try {
+        return new TextDecoder('shift_jis').decode(arrayBuffer);
+      } catch (__) {
+        return new TextDecoder('utf-8').decode(arrayBuffer);
+      }
+    }
+  }
+
+  async function unzipEntriesMap(arrayBuffer) {
+    const bytes = new Uint8Array(arrayBuffer);
+    const view = new DataView(arrayBuffer);
+    let eocd = -1;
+    const minPos = Math.max(0, bytes.length - 65557);
+    for (let i = bytes.length - 22; i >= minPos; i--) {
+      if (view.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+    }
+    if (eocd < 0) throw new Error('ZIP構造を読み取れませんでした');
+    const cdCount = view.getUint16(eocd + 10, true);
+    const cdOffset = view.getUint32(eocd + 16, true);
+    const entries = {};
+    let p = cdOffset;
+    const td = new TextDecoder('utf-8');
+    for (let idx = 0; idx < cdCount && p + 46 <= bytes.length; idx++) {
+      if (view.getUint32(p, true) !== 0x02014b50) break;
+      const method = view.getUint16(p + 10, true);
+      const compSize = view.getUint32(p + 20, true);
+      const nameLen = view.getUint16(p + 28, true);
+      const extraLen = view.getUint16(p + 30, true);
+      const commentLen = view.getUint16(p + 32, true);
+      const localOffset = view.getUint32(p + 42, true);
+      const name = td.decode(bytes.subarray(p + 46, p + 46 + nameLen));
+      p += 46 + nameLen + extraLen + commentLen;
+      if (name.endsWith('/')) continue;
+      if (localOffset + 30 > bytes.length) continue;
+      const lNameLen = view.getUint16(localOffset + 26, true);
+      const lExtraLen = view.getUint16(localOffset + 28, true);
+      const dataStart = localOffset + 30 + lNameLen + lExtraLen;
+      const compData = bytes.subarray(dataStart, dataStart + compSize);
+      if (method === 0) {
+        entries[name] = compData;
+      } else if (method === 8 && typeof DecompressionStream !== 'undefined') {
+        try {
+          const ds = new DecompressionStream('deflate-raw');
+          const ab = await new Response(new Blob([compData]).stream().pipeThrough(ds)).arrayBuffer();
+          entries[name] = new Uint8Array(ab);
+        } catch (_) {}
+      }
+    }
+    return entries;
+  }
+
+  function colLettersToIndex(ref) {
+    const m = String(ref || '').match(/^([A-Z]+)/i);
+    if (!m) return -1;
+    let idx = 0;
+    const letters = m[1].toUpperCase();
+    for (let i = 0; i < letters.length; i++) {
+      idx = idx * 26 + (letters.charCodeAt(i) - 64);
+    }
+    return idx - 1;
+  }
+
+  async function extractXlsxText(arrayBuffer) {
+    const entries = await unzipEntriesMap(arrayBuffer);
+    const td = new TextDecoder('utf-8');
+    const parser = new DOMParser();
+
+    // Shared strings
+    const sharedStrings = [];
+    if (entries['xl/sharedStrings.xml']) {
+      const ssDoc = parser.parseFromString(td.decode(entries['xl/sharedStrings.xml']), 'application/xml');
+      const sis = ssDoc.getElementsByTagName('si');
+      for (let i = 0; i < sis.length; i++) {
+        const ts = sis[i].getElementsByTagName('t');
+        let s = '';
+        for (let j = 0; j < ts.length; j++) s += ts[j].textContent || '';
+        sharedStrings.push(s);
+      }
+    }
+
+    // Sheet names mapping if workbook.xml & rels exist
+    const sheetNameByTarget = {};
+    if (entries['xl/workbook.xml'] && entries['xl/_rels/workbook.xml.rels']) {
+      const relDoc = parser.parseFromString(td.decode(entries['xl/_rels/workbook.xml.rels']), 'application/xml');
+      const relMap = {};
+      const rels = relDoc.getElementsByTagName('Relationship');
+      for (let i = 0; i < rels.length; i++) {
+        const rid = rels[i].getAttribute('Id');
+        const tgt = String(rels[i].getAttribute('Target') || '').replace(/^\/+/, '');
+        if (rid && tgt) relMap[rid] = tgt.startsWith('xl/') ? tgt : 'xl/' + tgt;
+      }
+      const wbDoc = parser.parseFromString(td.decode(entries['xl/workbook.xml']), 'application/xml');
+      const sheets = wbDoc.getElementsByTagName('sheet');
+      for (let i = 0; i < sheets.length; i++) {
+        const sName = sheets[i].getAttribute('name') || `Sheet${i + 1}`;
+        const rid = sheets[i].getAttribute('r:id') || sheets[i].getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id');
+        if (rid && relMap[rid]) sheetNameByTarget[relMap[rid]] = sName;
+      }
+    }
+
+    const sheetPaths = Object.keys(entries)
+      .filter(k => /^xl\/worksheets\/sheet\d+\.xml$/i.test(k))
+      .sort((a, b) => {
+        const na = Number((a.match(/sheet(\d+)/i) || [])[1] || 0);
+        const nb = Number((b.match(/sheet(\d+)/i) || [])[1] || 0);
+        return na - nb;
+      });
+
+    if (!sheetPaths.length) throw new Error('Excelシートデータが見つかりませんでした');
+
+    const outBlocks = [];
+    for (let sIdx = 0; sIdx < sheetPaths.length; sIdx++) {
+      const sp = sheetPaths[sIdx];
+      const title = sheetNameByTarget[sp] || `シート${sIdx + 1}`;
+      const doc = parser.parseFromString(td.decode(entries[sp]), 'application/xml');
+      const rows = doc.getElementsByTagName('row');
+      const lines = [];
+      for (let r = 0; r < rows.length; r++) {
+        const cells = rows[r].getElementsByTagName('c');
+        const rowVals = [];
+        for (let c = 0; c < cells.length; c++) {
+          const cell = cells[c];
+          const tAttr = cell.getAttribute('t') || '';
+          const rAttr = cell.getAttribute('r') || '';
+          const colIdx = colLettersToIndex(rAttr);
+          let val = '';
+          if (tAttr === 's') {
+            const vEl = cell.getElementsByTagName('v')[0];
+            if (vEl) val = sharedStrings[Number(vEl.textContent)] || '';
+          } else if (tAttr === 'inlineStr') {
+            const ts = cell.getElementsByTagName('t');
+            for (let j = 0; j < ts.length; j++) val += ts[j].textContent || '';
+          } else {
+            const vEl = cell.getElementsByTagName('v')[0];
+            if (vEl) val = vEl.textContent || '';
+          }
+          val = String(val).replace(/\r?\n/g, ' ').trim();
+          if (colIdx >= 0 && colIdx < 40) {
+            while (rowVals.length < colIdx) rowVals.push('');
+            rowVals[colIdx] = val;
+          } else {
+            rowVals.push(val);
+          }
+        }
+        while (rowVals.length && rowVals[rowVals.length - 1] === '') rowVals.pop();
+        if (rowVals.some(v => v !== '')) lines.push(rowVals.join('\t'));
+      }
+      if (lines.length) {
+        outBlocks.push(`【シート: ${title}】\n${lines.join('\n')}`);
+      }
+    }
+    return outBlocks.join('\n\n').slice(0, 28000);
+  }
+
+  async function extractDocxText(arrayBuffer) {
+    const entries = await unzipEntriesMap(arrayBuffer);
+    if (!entries['word/document.xml']) throw new Error('Word本文データが見つかりませんでした');
+    const td = new TextDecoder('utf-8');
+    const doc = new DOMParser().parseFromString(td.decode(entries['word/document.xml']), 'application/xml');
+    const paras = doc.getElementsByTagName('w:p');
+    const lines = [];
+    for (let i = 0; i < paras.length; i++) {
+      const ts = paras[i].getElementsByTagName('w:t');
+      let line = '';
+      for (let j = 0; j < ts.length; j++) line += ts[j].textContent || '';
+      line = line.trim();
+      if (line) lines.push(line);
+    }
+    return lines.join('\n').slice(0, 28000);
+  }
+
+  function fileToDataUrl(file) {
+    return new Promise((resolve, reject) => {
+      const r = new FileReader();
+      r.onload = () => resolve(String(r.result || ''));
+      r.onerror = () => reject(new Error('ファイル読込失敗'));
+      r.readAsDataURL(file);
+    });
+  }
+
+  function guessMimeByExt(name, fallback) {
+    const n = String(name || '').toLowerCase();
+    if (n.endsWith('.pdf')) return 'application/pdf';
+    if (n.endsWith('.png')) return 'image/png';
+    if (n.endsWith('.jpg') || n.endsWith('.jpeg')) return 'image/jpeg';
+    if (n.endsWith('.webp')) return 'image/webp';
+    if (n.endsWith('.gif')) return 'image/gif';
+    if (n.endsWith('.heic')) return 'image/heic';
+    return fallback || 'application/octet-stream';
+  }
+
+  async function readUniversalFile(file, label) {
+    if (!file) return null;
+    const name = file.name || 'file';
+    const lower = name.toLowerCase();
+    const mime = file.type || guessMimeByExt(name, '');
+
+    if (lower.endsWith('.xls') && !lower.endsWith('.xlsx') && !lower.endsWith('.xlsm')) {
+      throw new Error(`「${name}」は旧Excel形式(.xls)です。Excelで「.xlsx」または「PDF」で保存してから添付してください。`);
+    }
+    if (lower.endsWith('.xlsx') || lower.endsWith('.xlsm')) {
+      const ab = await file.arrayBuffer();
+      const textContent = await extractXlsxText(ab);
+      return { name, kind: 'excel', icon: '📊', mimeType: 'text/plain', textContent, label: label || '' };
+    }
+    if (lower.endsWith('.docx')) {
+      const ab = await file.arrayBuffer();
+      const textContent = await extractDocxText(ab);
+      return { name, kind: 'word', icon: '📝', mimeType: 'text/plain', textContent, label: label || '' };
+    }
+    if (
+      (mime && mime.startsWith('text/')) ||
+      /\.(csv|tsv|txt|md|json|xml|log)$/i.test(lower)
+    ) {
+      const ab = await file.arrayBuffer();
+      const textContent = decodeTextSmart(ab).slice(0, 28000);
+      return { name, kind: 'text', icon: '📄', mimeType: 'text/plain', textContent, label: label || '' };
+    }
+    if (mime === 'application/pdf' || lower.endsWith('.pdf') || (mime && mime.startsWith('image/')) || /\.(png|jpe?g|webp|gif|heic)$/i.test(lower)) {
+      const dataUrl = await fileToDataUrl(file);
+      const b64 = dataUrl.split(',')[1] || '';
+      const finalMime = guessMimeByExt(name, mime);
+      const isImg = finalMime.startsWith('image/');
+      return { name, kind: isImg ? 'image' : 'pdf', icon: isImg ? '🖼️' : '📕', mimeType: finalMime, base64: b64, label: label || '' };
+    }
+    throw new Error(`「${name}」は未対応形式です（PDF・画像・Excel(.xlsx)・Word(.docx)・CSV・TXTに対応しています）。`);
   }
 
   // ============================================================================
@@ -583,12 +821,15 @@
     cmpA: '',
     cmpB: '',
     cmpC: '',
+    cmpFilesA: [],
+    cmpFilesB: [],
+    cmpFilesC: [],
     cmpResult: '',
     cmpLoading: false,
     cmpOrigText: '',
     cmpRevText: '',
-    cmpOrigFile: null,
-    cmpRevFile: null,
+    cmpOrigFiles: [],
+    cmpRevFiles: [],
     cmpCheckLocal: null,
     cmpCheckAi: '',
     cmpCheckLoading: false,
@@ -811,10 +1052,12 @@
       const parts = [{ text: promptText }];
       const attList = Array.isArray(attachment) ? attachment : (attachment ? [attachment] : []);
       attList.forEach(att => {
+        const tag = att && att.label ? `【${att.label}】` : '';
         if (att && att.base64 && att.mimeType) {
+          parts.push({ text: `\n--- 以下は${tag}添付ファイル（${att.name || 'file'}） ---` });
           parts.push({ inlineData: { mimeType: att.mimeType, data: att.base64 } });
         } else if (att && att.textContent) {
-          parts.push({ text: `\n[添付ファイル: ${att.name || 'file'}]\n${String(att.textContent).slice(0, 8000)}` });
+          parts.push({ text: `\n--- ${tag}添付ファイル抽出データ（${att.name || 'file'}） ---\n${String(att.textContent).slice(0, 24000)}` });
         }
       });
       const payload = {
@@ -1106,7 +1349,7 @@
           <div class="ha-auth-brand">
             <img src="icon-192.png" alt="HIRO AI" class="ha-auth-logo">
             <div>
-              <h1 style="margin:0;font-size:22px;color:#0B1E3B;font-weight:900;">HIRO AI <span style="color:#C8A24A;font-size:13px;">v6.0</span></h1>
+              <h1 style="margin:0;font-size:22px;color:#0B1E3B;font-weight:900;">HIRO AI <span style="color:#C8A24A;font-size:13px;">v6.1</span></h1>
               <div class="ha-small" style="color:#5A6B82;">株式会社HIROes｜現場AI＆プロファイリング</div>
             </div>
           </div>
@@ -1256,8 +1499,8 @@
           <div style="display:flex;gap:6px;flex-wrap:wrap;">
             <button type="button" class="ha-btn ha-btn-sm" data-act="voice-input">🎙️ 音声入力</button>
             <label class="ha-btn ha-btn-sm" style="cursor:pointer;">
-              📎 写真/PDF添付
-              <input type="file" id="haFileAttach" accept="image/*,.pdf,.txt,.csv" style="display:none;">
+              📎 ファイル添付(PDF/画像/Excel等)
+              <input type="file" id="haFileAttach" accept="${UNIVERSAL_ACCEPT}" style="display:none;">
             </label>
             <button type="button" class="ha-btn ha-btn-sm" data-act="open-modal" data-modal="incidents">⚠️ 安全・トラブルDB (${(state.incidents || []).length})</button>
             ${state.aiAttachedFile ? `<span class="ha-attach-tag">📄 ${esc(state.aiAttachedFile.name)} <button type="button" data-act="clear-attach" style="border:none;background:none;color:#B91C1C;font-weight:800;cursor:pointer;">✕</button></span>` : ''}
@@ -1351,24 +1594,24 @@
           <div class="ha-cmp-inputs">
             <div>
               <label class="ha-lbl">① 元資料（役所指示書・赤入れ・特記仕様書・原設計）</label>
-              <textarea id="haCmpOrig" class="ha-textarea" rows="4" placeholder="役所からの指示事項、赤入れ内容、元図面の仕様などを貼り付けてください">${esc(state.cmpOrigText)}</textarea>
+              <textarea id="haCmpOrig" class="ha-textarea" rows="4" placeholder="役所からの指示事項、赤入れ内容、元図面の仕様などを貼り付けてください（ファイル添付だけでもOK）">${esc(state.cmpOrigText)}</textarea>
               <div style="margin-top:5px;display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
                 <label class="ha-btn ha-btn-sm" style="cursor:pointer;">
-                  📎 元ファイル添付（画像/PDF/TXT）
-                  <input type="file" id="haCmpOrigFile" accept="image/*,.pdf,.txt,.csv" style="display:none;">
+                  📎 元ファイル追加（PDF/画像/Excel/Word/CSV/TXT・複数可）
+                  <input type="file" id="haCmpOrigFile" accept="${UNIVERSAL_ACCEPT}" multiple style="display:none;">
                 </label>
-                ${state.cmpOrigFile ? `<span class="ha-attach-tag">📄 ${esc(state.cmpOrigFile.name)} <button type="button" data-act="clear-cmp-file" data-slot="orig" style="border:none;background:none;color:#B91C1C;font-weight:800;cursor:pointer;">✕</button></span>` : ''}
+                ${(state.cmpOrigFiles || []).map((f, i) => `<span class="ha-attach-tag">${f.icon || '📄'} ${esc(f.name)} <button type="button" data-act="remove-cmp-file" data-slot="orig" data-idx="${i}" style="border:none;background:none;color:#B91C1C;font-weight:800;cursor:pointer;">✕</button></span>`).join('')}
               </div>
             </div>
             <div>
               <label class="ha-lbl">② 修正後資料（修正図面・提出書類・変更見積・施工計画）</label>
-              <textarea id="haCmpRev" class="ha-textarea" rows="4" placeholder="指示を反映した修正後の文書・見積・図面注記などを貼り付けてください">${esc(state.cmpRevText)}</textarea>
+              <textarea id="haCmpRev" class="ha-textarea" rows="4" placeholder="指示を反映した修正後の文書・見積・図面注記などを貼り付けてください（ファイル添付だけでもOK）">${esc(state.cmpRevText)}</textarea>
               <div style="margin-top:5px;display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
                 <label class="ha-btn ha-btn-sm" style="cursor:pointer;">
-                  📎 修正後ファイル添付（画像/PDF/TXT）
-                  <input type="file" id="haCmpRevFile" accept="image/*,.pdf,.txt,.csv" style="display:none;">
+                  📎 修正後ファイル追加（PDF/画像/Excel/Word/CSV/TXT・複数可）
+                  <input type="file" id="haCmpRevFile" accept="${UNIVERSAL_ACCEPT}" multiple style="display:none;">
                 </label>
-                ${state.cmpRevFile ? `<span class="ha-attach-tag">📄 ${esc(state.cmpRevFile.name)} <button type="button" data-act="clear-cmp-file" data-slot="rev" style="border:none;background:none;color:#B91C1C;font-weight:800;cursor:pointer;">✕</button></span>` : ''}
+                ${(state.cmpRevFiles || []).map((f, i) => `<span class="ha-attach-tag">${f.icon || '📄'} ${esc(f.name)} <button type="button" data-act="remove-cmp-file" data-slot="rev" data-idx="${i}" style="border:none;background:none;color:#B91C1C;font-weight:800;cursor:pointer;">✕</button></span>`).join('')}
               </div>
             </div>
           </div>
@@ -1377,16 +1620,42 @@
           </div>
           ${check1to1ResHtml}
         ` : state.cmpSubMode === 'quotes' ? `
-          <p class="ha-hint">複数業者の見積や仕様文を貼り付けると、金額差だけでなく「養生・廃材処分・小運搬・諸経費」の付帯抜け漏れ、材工共の確認、8%/10%税率検算ポイントを抽出します。</p>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:6px;">
+            <p class="ha-hint" style="margin:0;flex:1;">複数業者の見積書（<strong>PDF・写真/画像・Excel(.xlsx/.xlsm)・Word(.docx)・CSV・TXT、各社複数ファイル対応</strong>）を添付、またはテキスト貼付すると、金額差・材工共区分・付帯抜け漏れ（養生/廃材処分/小運搬/諸経費）・8%/10%税率検算ポイントを抽出します。</p>
+            <button type="button" class="ha-btn ha-btn-sm" data-act="clear-cmp-quotes">クリア</button>
+          </div>
           <div class="ha-cmp-inputs">
-            <div><label class="ha-lbl">A社（または旧版・標準仕様）</label><textarea id="haCmpA" class="ha-textarea" rows="3" placeholder="例：外壁塗装 材工共 2,400円/㎡、養生費 別途、廃材処分 含む...">${esc(state.cmpA)}</textarea></div>
-            <div><label class="ha-lbl">B社（または変更版・比較先）</label><textarea id="haCmpB" class="ha-textarea" rows="3" placeholder="例：外壁塗装 手間のみ 1,500円/㎡、養生費 一式18万円...">${esc(state.cmpB)}</textarea></div>
-            <div><label class="ha-lbl">C社（任意）</label><textarea id="haCmpC" class="ha-textarea" rows="2" placeholder="3社目があれば貼り付け">${esc(state.cmpC)}</textarea></div>
+            ${[
+              { key: 'A', title: 'A社（または旧版・標準仕様）', ph: 'テキスト貼付、または下のボタンから見積ファイル（PDF/Excel/写真/CSV等）を添付', rows: 3 },
+              { key: 'B', title: 'B社（または変更版・比較先）', ph: 'テキスト貼付、または下のボタンから見積ファイル（PDF/Excel/写真/CSV等）を添付', rows: 3 },
+              { key: 'C', title: 'C社（任意・3社目）', ph: '3社目があればテキスト貼付またはファイル添付', rows: 2 },
+            ].map(slot => {
+              const files = state['cmpFiles' + slot.key] || [];
+              return `
+                <div style="background:#FAFBFD;border:1px solid var(--border);border-radius:11px;padding:9px 10px;">
+                  <label class="ha-lbl">${slot.title}</label>
+                  <textarea id="haCmp${slot.key}" class="ha-textarea" rows="${slot.rows}" placeholder="${slot.ph}">${esc(state['cmp' + slot.key])}</textarea>
+                  <div style="margin-top:6px;display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+                    <label class="ha-btn ha-btn-sm" style="cursor:pointer;">
+                      📎 ${slot.key}社ファイル追加（PDF/Excel/写真/Word/CSV・複数可）
+                      <input type="file" id="haCmpFile${slot.key}" accept="${UNIVERSAL_ACCEPT}" multiple style="display:none;">
+                    </label>
+                    ${files.map((f, i) => `<span class="ha-attach-tag">${f.icon || '📄'} ${esc(f.name)}${f.kind === 'excel' ? ' (表抽出済)' : f.kind === 'word' ? ' (本文抽出済)' : ''} <button type="button" data-act="remove-quote-file" data-slot="${slot.key}" data-idx="${i}" style="border:none;background:none;color:#B91C1C;font-weight:800;cursor:pointer;">✕</button></span>`).join('')}
+                  </div>
+                </div>
+              `;
+            }).join('')}
           </div>
-          <div style="margin-top:10px;display:flex;justify-content:flex-end;">
-            <button type="button" class="ha-btn ha-btn-gold" data-act="run-compare" ${state.cmpLoading ? 'disabled' : ''}>${state.cmpLoading ? '⏳ 比較抽出中...' : '⚖️ 付帯抜け・実質総額を比較する'}</button>
+          <div style="margin-top:10px;display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="ha-btn ha-btn-gold" data-act="run-compare" ${state.cmpLoading ? 'disabled' : ''}>${state.cmpLoading ? '⏳ 見積ファイル解析・比較中...' : '⚖️ 付帯抜け・実質総額を比較する'}</button>
           </div>
-          ${state.cmpResult ? `<div class="ha-divider"></div><div class="ha-response-body">${fmtMd(state.cmpResult)}</div>` : ''}
+          ${state.cmpResult ? `
+            <div class="ha-divider"></div>
+            <div class="ha-response-body">${fmtMd(state.cmpResult)}</div>
+            <div style="margin-top:10px;display:flex;justify-content:flex-end;">
+              <button type="button" class="ha-btn ha-btn-navy" data-act="send-quote-to-verify">🛡️ この見積比較結果を「検証・型」へ送る</button>
+            </div>
+          ` : ''}
         ` : `
           <div class="ha-table-wrap">
             <table class="ha-table">
@@ -2476,7 +2745,7 @@
           <div class="ha-brand">
             <img src="icon-192.png" alt="HIRO AI" class="ha-logo-img">
             <div>
-              <div class="ha-brand-name">HIRO AI <span class="ha-ver">v6.0</span></div>
+              <div class="ha-brand-name">HIRO AI <span class="ha-ver">v6.1</span></div>
               <div class="ha-user-chip">${admin ? '👑' : '👤'} ${esc(u.name)}</div>
             </div>
           </div>
@@ -2519,32 +2788,36 @@
       });
     }
 
-    const bindCmpFile = (sel, slotKey, textKey) => {
+    const bindMultiFiles = (sel, arrKey, label, autoFillTextKey) => {
       const inp = root.querySelector(sel);
       if (!inp) return;
-      inp.addEventListener('change', e => {
-        const file = e.target.files && e.target.files[0];
-        if (!file) return;
-        const isTxt = (file.type && file.type.startsWith('text/')) || /\.(txt|csv)$/i.test(file.name);
-        const reader = new FileReader();
-        reader.onload = () => {
-          if (isTxt) {
-            const txt = String(reader.result || '');
-            state[slotKey] = { name: file.name, mimeType: file.type || 'text/plain', textContent: txt };
-            if (!state[textKey].trim()) state[textKey] = txt;
-          } else {
-            const b64 = String(reader.result || '').split(',')[1] || '';
-            state[slotKey] = { name: file.name, mimeType: file.type || 'application/octet-stream', base64: b64 };
+      inp.addEventListener('change', async e => {
+        const files = Array.from(e.target.files || []);
+        if (!files.length) return;
+        let added = 0;
+        for (let i = 0; i < files.length; i++) {
+          try {
+            const parsed = await readUniversalFile(files[i], label);
+            if (parsed) {
+              state[arrKey].push(parsed);
+              if (autoFillTextKey && parsed.textContent && !state[autoFillTextKey].trim()) {
+                state[autoFillTextKey] = parsed.textContent;
+              }
+              added++;
+            }
+          } catch (err) {
+            toast(err.message || 'ファイル読込エラー');
           }
-          toast(`添付しました：${file.name}`);
-          render();
-        };
-        if (isTxt) reader.readAsText(file);
-        else reader.readAsDataURL(file);
+        }
+        if (added > 0) toast(`${label}に ${added}件のファイルを追加しました`);
+        render();
       });
     };
-    bindCmpFile('#haCmpOrigFile', 'cmpOrigFile', 'cmpOrigText');
-    bindCmpFile('#haCmpRevFile', 'cmpRevFile', 'cmpRevText');
+    bindMultiFiles('#haCmpOrigFile', 'cmpOrigFiles', '①元資料', 'cmpOrigText');
+    bindMultiFiles('#haCmpRevFile', 'cmpRevFiles', '②修正後資料', 'cmpRevText');
+    bindMultiFiles('#haCmpFileA', 'cmpFilesA', 'A社', null);
+    bindMultiFiles('#haCmpFileB', 'cmpFilesB', 'B社', null);
+    bindMultiFiles('#haCmpFileC', 'cmpFilesC', 'C社', null);
 
     const cmpOrigEl = root.querySelector('#haCmpOrig');
     if (cmpOrigEl) cmpOrigEl.addEventListener('input', e => { state.cmpOrigText = e.target.value; });
@@ -2555,17 +2828,16 @@
 
     const fAtt = root.querySelector('#haFileAttach');
     if (fAtt) {
-      fAtt.addEventListener('change', e => {
+      fAtt.addEventListener('change', async e => {
         const file = e.target.files && e.target.files[0];
         if (!file) return;
-        const reader = new FileReader();
-        reader.onload = () => {
-          const b64 = String(reader.result || '').split(',')[1] || '';
-          state.aiAttachedFile = { name: file.name, mimeType: file.type || 'application/octet-stream', base64: b64 };
+        try {
+          state.aiAttachedFile = await readUniversalFile(file, '現場AI資料');
           toast(`添付しました：${file.name}`);
-          render();
-        };
-        reader.readAsDataURL(file);
+        } catch (err) {
+          toast(err.message || 'ファイル読込エラー');
+        }
+        render();
       });
     }
 
@@ -2717,7 +2989,18 @@
         state.cmpA = '';
         state.cmpB = '';
         state.cmpC = '';
+        state.cmpFilesA = [];
+        state.cmpFilesB = [];
+        state.cmpFilesC = [];
+        state.cmpOrigText = '';
+        state.cmpRevText = '';
+        state.cmpOrigFiles = [];
+        state.cmpRevFiles = [];
+        state.cmpCheckLocal = null;
+        state.cmpCheckAi = '';
         state.cmpResult = '';
+        state.verifyDraft = '';
+        state.verifySimResult = '';
         state.diagBasic = {};
         state.diagAnswers = {};
         state.diagResult = null;
@@ -3068,26 +3351,32 @@
         render();
       } else if (act === 'clear-cmp-1to1') {
         state.cmpOrigText = ''; state.cmpRevText = '';
-        state.cmpOrigFile = null; state.cmpRevFile = null;
+        state.cmpOrigFiles = []; state.cmpRevFiles = [];
         state.cmpCheckLocal = null; state.cmpCheckAi = '';
         render();
-      } else if (act === 'clear-cmp-file') {
-        if (btn.getAttribute('data-slot') === 'orig') state.cmpOrigFile = null;
-        else state.cmpRevFile = null;
+      } else if (act === 'remove-cmp-file') {
+        const slot = btn.getAttribute('data-slot');
+        const idx = Number(btn.getAttribute('data-idx'));
+        const arr = slot === 'orig' ? state.cmpOrigFiles : state.cmpRevFiles;
+        if (Array.isArray(arr) && !Number.isNaN(idx)) arr.splice(idx, 1);
         render();
       } else if (act === 'run-compare-1to1') {
-        if (!state.cmpOrigText.trim() && !state.cmpOrigFile) { toast('① 元資料を入力または添付してください'); return; }
-        if (!state.cmpRevText.trim() && !state.cmpRevFile) { toast('② 修正後資料を入力または添付してください'); return; }
+        const origFiles = state.cmpOrigFiles || [];
+        const revFiles = state.cmpRevFiles || [];
+        if (!state.cmpOrigText.trim() && !origFiles.length) { toast('① 元資料を入力または添付してください'); return; }
+        if (!state.cmpRevText.trim() && !revFiles.length) { toast('② 修正後資料を入力または添付してください'); return; }
+        const origCombinedTxt = [state.cmpOrigText.trim(), ...origFiles.filter(f => f.textContent).map(f => f.textContent)].filter(Boolean).join('\n');
+        const revCombinedTxt = [state.cmpRevText.trim(), ...revFiles.filter(f => f.textContent).map(f => f.textContent)].filter(Boolean).join('\n');
         state.cmpCheckLoading = true;
-        state.cmpCheckLocal = (state.cmpOrigText.trim() && state.cmpRevText.trim())
-          ? runLocal1to1Compare(state.cmpOrigText, state.cmpRevText)
+        state.cmpCheckLocal = (origCombinedTxt && revCombinedTxt)
+          ? runLocal1to1Compare(origCombinedTxt, revCombinedTxt)
           : null;
         render();
         try {
           const eff = getEffectiveAiConfig();
           if (eff.source !== 'demo') {
-            const p = `以下の「①元資料（役所指示書・赤入れ・仕様書）」と「②修正後資料」を1対1で厳格に照合し、単なる文字一致だけでなく「安全リスク診断」を実施せよ。\n\n【出力構成】\n1. 1対1照合結果（反映済／ズレ・曖昧／抜け漏れ・数値改変の一覧）\n2. 安全リスク診断（以下の4軸で危険度と具体的影響を判定）\n   ① 構造・耐震・施工品質への影響\n   ② 法令・UR仕様・2026年取適法への適合\n   ③ 現場安全・第三者災害リスク\n   ④ 工程・材工共コスト・責任境界への波及\n3. 中井社長（中井OS）としての是正指示\n※資料にない事項は推測せず『要確認』と記せ。\n\n【① 元資料】\n${state.cmpOrigText || '（添付ファイル参照）'}\n\n【② 修正後資料】\n${state.cmpRevText || '（添付ファイル参照）'}`;
-            const atts = [state.cmpOrigFile, state.cmpRevFile].filter(Boolean);
+            const p = `以下の「①元資料（役所指示書・赤入れ・仕様書）」と「②修正後資料」を1対1で厳格に照合し、単なる文字一致だけでなく「安全リスク診断」を実施せよ。\n\n【出力構成】\n1. 1対1照合結果（反映済／ズレ・曖昧／抜け漏れ・数値改変の一覧）\n2. 安全リスク診断（以下の4軸で危険度と具体的影響を判定）\n   ① 構造・耐震・施工品質への影響\n   ② 法令・UR仕様・2026年取適法への適合\n   ③ 現場安全・第三者災害リスク\n   ④ 工程・材工共コスト・責任境界への波及\n3. 中井社長（中井OS）としての是正指示\n※資料にない事項は推測せず『要確認』と記せ。\n\n【① 元資料】\n${state.cmpOrigText.trim() || (origFiles.length ? `（添付ファイル ${origFiles.map(f => f.name).join(' / ')} を参照）` : 'なし')}\n\n【② 修正後資料】\n${state.cmpRevText.trim() || (revFiles.length ? `（添付ファイル ${revFiles.map(f => f.name).join(' / ')} を参照）` : 'なし')}`;
+            const atts = [...origFiles, ...revFiles];
             state.cmpCheckAi = await callGemini(p, 'あなたは建設監理・法令・安全リスク診断の参謀（中井OS）だ。抜け漏れと構造・法令・安全基準への悪影響を一切見逃さず厳密に診断せよ。', atts);
           } else {
             state.cmpCheckAi = '';
@@ -3137,12 +3426,45 @@
           state.verifySimResult = `⚠️ シミュレーションエラー：${err.message}`;
         }
         state.verifySimLoading = false; render();
+      } else if (act === 'remove-quote-file') {
+        const slot = btn.getAttribute('data-slot');
+        const idx = Number(btn.getAttribute('data-idx'));
+        const arr = state['cmpFiles' + slot];
+        if (Array.isArray(arr) && !Number.isNaN(idx)) arr.splice(idx, 1);
+        render();
+      } else if (act === 'clear-cmp-quotes') {
+        state.cmpA = ''; state.cmpB = ''; state.cmpC = '';
+        state.cmpFilesA = []; state.cmpFilesB = []; state.cmpFilesC = [];
+        state.cmpResult = '';
+        render();
+      } else if (act === 'send-quote-to-verify') {
+        state.verifyDraft = state.cmpResult || '';
+        state.tab = 'verify';
+        window.scrollTo(0, 0);
+        toast('見積横並び比較の結果を検証・型タブへ転送しました');
+        render();
       } else if (act === 'run-compare') {
-        if (!state.cmpA.trim() && !state.cmpB.trim()) { toast('A社・B社の比較テキストを入力してください'); return; }
+        const fA = state.cmpFilesA || [];
+        const fB = state.cmpFilesB || [];
+        const fC = state.cmpFilesC || [];
+        const hasA = Boolean(state.cmpA.trim() || fA.length);
+        const hasB = Boolean(state.cmpB.trim() || fB.length);
+        const hasC = Boolean(state.cmpC.trim() || fC.length);
+        if (!hasA && !hasB && !hasC) {
+          toast('A社・B社の見積テキストを入力するか、見積ファイル（PDF/Excel/写真等）を添付してください');
+          return;
+        }
         state.cmpLoading = true; render();
         try {
-          const p = `以下の複数業者の見積・資料を項目別に比較せよ。\n①A社/B社/C社の金額差と材工共・手間のみ区分\n②ある社にはあるが他社で抜けている付帯項目（養生・廃材処分・小運搬・重機回送・諸経費）\n③消費税（8%/10%・内税/外税）と検算確認点\n④赤字受注を防ぐための交渉ポイント\n※資料にない項目は推測せず『要確認』と記せ。\n\n【A社】\n${state.cmpA}\n\n【B社】\n${state.cmpB}\n\n【C社】\n${state.cmpC || 'なし'}`;
-          state.cmpResult = await callGemini(p, 'あなたは建設積算の専門アシスタントだ。Rank A基準で比較表と抜け漏れを厳密抽出せよ。');
+          const describeSlot = (txt, files) => {
+            const parts = [];
+            if (txt.trim()) parts.push(txt.trim());
+            if (files.length) parts.push(`（添付ファイル ${files.length}件：${files.map(f => f.name).join(' / ')}）`);
+            return parts.length ? parts.join('\n') : 'なし';
+          };
+          const allAtts = [...fA, ...fB, ...fC];
+          const p = `以下の複数業者の見積書・添付資料（PDF・写真・Excel/Word/CSV抽出データ含む）を項目別に横並び比較せよ。\n① A社/B社/C社の項目別金額差と「材工共」か「手間のみ（材工別）」の区分判定\n② ある社には計上されているが他社で抜けている付帯項目（養生・廃材処分・小運搬・重機回送・諸経費・一式計上の内訳不明点）\n③ 消費税（8%/10%・内税/外税）および合計・数量の検算チェックポイント（Rank A）\n④ 2026年取適法および赤字受注・手戻り防止を踏まえた中井OS流の交渉・確認ポイント\n※資料・添付ファイルにない項目は絶対に推測せず『要確認』と記せ。\n\n【A社】\n${describeSlot(state.cmpA, fA)}\n\n【B社】\n${describeSlot(state.cmpB, fB)}\n\n【C社】\n${describeSlot(state.cmpC, fC)}`;
+          state.cmpResult = await callGemini(p, 'あなたは株式会社HIROesの建設積算・見積査定参謀（中井OS）だ。Rank A基準で材工共・付帯抜け漏れ・税率検算・交渉ポイントを厳密抽出せよ。', allAtts);
         } catch (err) {
           state.cmpResult = `エラー: ${err.message}`;
         }
