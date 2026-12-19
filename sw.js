@@ -1,4 +1,4 @@
-const CACHE_NAME = 'hiro-ai-v58-gold';
+const CACHE_NAME = 'hiro-ai-v59-aq-header';
 const ASSETS = [
   './',
   './index.html',

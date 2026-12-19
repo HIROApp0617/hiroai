@@ -1,5 +1,5 @@
 /**
- * HIRO AI v5.8 コアアプリケーションエンジン（本番セキュリティ・マルチデバイス完全同期版）
+ * HIRO AI v5.9 コアアプリケーションエンジン（本番セキュリティ・マルチデバイス完全同期版）
  * - ログイン認証：起動時は必ずログイン画面（ID＋パスワード／SHA-256ハッシュ照合）
  * - 管理者専用ロック：
  *     1) 赤ペン学習（赤入れ学習）：管理者のみ表示＆編集可（ルールは裏側で全社員の回答へ自動適用）
@@ -17,8 +17,11 @@
   const DEFAULT_MODEL = 'gemini-3.8-flash';
   function normalizeModelId(m) {
     const s = String(m || '').trim();
-    if (!s || s === 'gemini-2.5-flash' || s === 'gemini-2.0-flash' || s === 'gemini-3.5-flash') {
+    if (!s || s === 'gemini-2.5-flash' || s === 'gemini-2.0-flash' || s === 'gemini-3.5-flash' || s === 'gemini-3.7-flash') {
       return 'gemini-3.8-flash';
+    }
+    if (s === 'gemini-2.5-pro' || s === 'gemini-3.1-pro' || s === 'gemini-3.1-pro-preview') {
+      return 'gemini-4-hydrogen';
     }
     return s;
   }
@@ -340,6 +343,7 @@
     aiTestStatus: '',
     aiTesting: false,
     lastResolvedModel: '',
+    lastResolvedHost: '',
     sharedAiDraft: null,
 
     // Per-user synced workspace
@@ -577,6 +581,8 @@
     const model = normalizeModelId(eff.model || DEFAULT_MODEL);
 
     if (workerUrl || apiKey) {
+      const cleanKey = apiKey.replace(/[\s"']/g, '');
+      const isAqKey = cleanKey.startsWith('AQ.');
       const parts = [{ text: promptText }];
       if (attachment && attachment.base64 && attachment.mimeType) {
         parts.push({ inlineData: { mimeType: attachment.mimeType, data: attachment.base64 } });
@@ -587,68 +593,155 @@
         generationConfig: { temperature: 0.45 },
       };
 
-      const callOneModel = async (mName) => {
-        const endpoint = workerUrl
-          ? workerUrl.replace('{model}', encodeURIComponent(mName))
-          : `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(mName)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-        const resp = await fetch(endpoint, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload),
-        });
+      const callEndpoint = async (mName, hostMode, authMode) => {
+        let endpoint = '';
+        const headers = { 'Content-Type': 'application/json' };
+
+        if (hostMode === 'worker') {
+          endpoint = workerUrl.replace('{model}', encodeURIComponent(mName));
+          if (cleanKey) headers['x-goog-api-key'] = cleanKey;
+        } else if (hostMode === 'vertex_express') {
+          endpoint = `https://aiplatform.googleapis.com/v1/publishers/google/models/${encodeURIComponent(mName)}:generateContent`;
+          if (authMode === 'query') endpoint += `?key=${encodeURIComponent(cleanKey)}`;
+          else headers['x-goog-api-key'] = cleanKey;
+        } else {
+          // Standard Gemini Developer API (Google AI Studio)
+          // IMPORTANT: AQ. keys MUST use x-goog-api-key header (not ?key=) to avoid 401 UNAUTHENTICATED
+          endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(mName)}:generateContent`;
+          if (authMode === 'query') endpoint += `?key=${encodeURIComponent(cleanKey)}`;
+          else headers['x-goog-api-key'] = cleanKey;
+        }
+
+        let resp;
+        try {
+          resp = await fetch(endpoint, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify(payload),
+          });
+        } catch (netErr) {
+          const e = new Error(`ネットワーク/CORS通信エラー (${hostMode}): ${netErr.message}`);
+          e.status = 0;
+          throw e;
+        }
+
         if (!resp.ok) {
           const errTxt = await resp.text().catch(() => '');
-          const err = new Error(`API通信エラー (${resp.status}) ${errTxt.slice(0, 180)}`);
+          let reason = '';
+          let msg = errTxt.slice(0, 180);
+          try {
+            const ej = JSON.parse(errTxt);
+            msg = ej?.error?.message || msg;
+            const det = Array.isArray(ej?.error?.details) ? ej.error.details.find(d => d && d.reason) : null;
+            reason = det?.reason || ej?.error?.status || '';
+          } catch (_) {}
+          const err = new Error(`API通信エラー (${resp.status}${reason ? ' ' + reason : ''}) ${msg.slice(0, 180)}`);
           err.status = resp.status;
+          err.reason = reason;
+          err.hostMode = hostMode;
           throw err;
         }
+
         const json = await resp.json();
         const text = json?.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('\n') || json?.text || '';
         if (!text) throw new Error('AIから空の応答が返りました');
         state.lastResolvedModel = mName;
+        state.lastResolvedHost = hostMode;
         return text;
       };
 
-      const candidates = workerUrl
-        ? [model]
-        : Array.from(new Set([
-            model,
-            'gemini-3.8-flash',
-            'gemini-3.7-flash',
-            'gemini-3.5-flash',
-            'gemini-3.5-flash-lite',
-            'gemini-2.5-pro',
-          ]));
+      // Worker URL takes priority if configured
+      if (workerUrl) {
+        return await callEndpoint(model, 'worker', 'header');
+      }
 
+      const candidates = Array.from(new Set([
+        model,
+        'gemini-3.8-flash',
+        'gemini-3.5-flash-lite',
+        'gemini-3.6-flash',
+        'gemini-4-hydrogen',
+      ]));
+
+      // 1) Try standard Gemini API with x-goog-api-key header (officially required for AQ. keys & works for AIza)
       let lastErr = null;
       for (let i = 0; i < candidates.length; i++) {
         try {
-          return await callOneModel(candidates[i]);
+          return await callEndpoint(candidates[i], 'gemini', 'header');
         } catch (err) {
           lastErr = err;
-          if (err && err.status === 404 && !workerUrl) continue;
-          throw err;
+          if (err.status === 404) continue;
+          break;
         }
       }
 
-      // Dynamic discovery via models.list if all static candidates returned 404
-      if (!workerUrl && apiKey && lastErr && lastErr.status === 404) {
+      // 2) If 404 across static models on Gemini API, query models.list via x-goog-api-key header
+      if (lastErr && lastErr.status === 404) {
         try {
-          const listResp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`);
+          const listResp = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', {
+            headers: { 'x-goog-api-key': cleanKey },
+          });
           if (listResp.ok) {
             const listJson = await listResp.json();
             const available = (listJson.models || [])
               .filter(m => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
               .map(m => String(m.name || '').replace(/^models\//, ''))
-              .filter(n => n.startsWith('gemini') && !n.includes('tts') && !n.includes('image') && !n.includes('embedding'));
-            const preferred = available.find(n => n.includes('flash') && !n.includes('live')) || available[0];
+              .filter(n => n.startsWith('gemini') && !n.includes('tts') && !n.includes('image') && !n.includes('embedding') && !n.includes('live'));
+            const preferred = available.find(n => n.includes('3.8-flash'))
+              || available.find(n => n.includes('flash'))
+              || available[0];
             if (preferred && !candidates.includes(preferred)) {
-              return await callOneModel(preferred);
+              return await callEndpoint(preferred, 'gemini', 'header');
             }
           }
         } catch (_) {}
       }
-      throw lastErr || new Error('利用可能なGeminiモデルが見つかりませんでした');
+
+      // 3) If AQ. key got 401/403/0 on generativelanguage, try Vertex AI Express Mode endpoint!
+      if (isAqKey && lastErr && (lastErr.status === 401 || lastErr.status === 403 || lastErr.status === 0)) {
+        for (let i = 0; i < Math.min(3, candidates.length); i++) {
+          try {
+            return await callEndpoint(candidates[i], 'vertex_express', 'header');
+          } catch (vErr) {
+            if (vErr.status === 404) continue;
+            // Also try ?key= on vertex_express once if header was rejected by CORS/auth
+            if (vErr.status === 0 || vErr.status === 401) {
+              try {
+                return await callEndpoint(candidates[i], 'vertex_express', 'query');
+              } catch (_) {}
+            }
+            break;
+          }
+        }
+      }
+
+      // 4) If AIza key failed with header (e.g. CORS/proxy quirk), fallback once to ?key=
+      if (!isAqKey && lastErr && (lastErr.status === 0 || lastErr.status === 401)) {
+        try {
+          return await callEndpoint(candidates[0], 'gemini', 'query');
+        } catch (qErr) {
+          lastErr = qErr;
+        }
+      }
+
+      // Attach actionable Japanese hint to error message
+      if (lastErr) {
+        let hint = '';
+        if (lastErr.status === 401) {
+          hint = '【対処】AQ.キーがGoogle側で未認証(401)扱いになっています。Google AI Studioの「APIキー」画面で①キーのコピー漏れ・改行がないか確認、②キーのAPI制限が「Gemini API（または制限なし）」か確認、③それでも401が出る場合はGoogle AI Studioで新しいAPIキーを再発行してください。';
+        } else if (lastErr.status === 403) {
+          hint = '【対処】権限エラー(403)です。APIキーの制限（リファラー制限に hiroapp0617.github.io が入っていない等）またはAPI有効化を確認してください。';
+        } else if (lastErr.status === 429) {
+          hint = '【対処】無料枠の回数上限(429)に達しています。1分ほど待つか、モデルを gemini-3.5-flash-lite に変更して試してください。';
+        } else if (lastErr.status === 503) {
+          hint = '【対処】GoogleのAIサーバーが一時的に混雑しています(503)。10〜30秒おいてもう一度押してください。';
+        } else if (lastErr.status === 0) {
+          hint = '【対処】ブラウザからの直接通信がブロックされました。Cloudflare Worker URL 経由での接続をおすすめします。';
+        }
+        if (hint) throw new Error(`${lastErr.message}\n${hint}`);
+        throw lastErr;
+      }
+      throw new Error('利用可能なGeminiモデルが見つかりませんでした');
     }
 
     await new Promise(r => setTimeout(r, 360));
@@ -779,7 +872,7 @@
           <div class="ha-auth-brand">
             <img src="icon-192.png" alt="HIRO AI" class="ha-auth-logo">
             <div>
-              <h1 style="margin:0;font-size:22px;color:#0B1E3B;font-weight:900;">HIRO AI <span style="color:#C8A24A;font-size:13px;">v5.8</span></h1>
+              <h1 style="margin:0;font-size:22px;color:#0B1E3B;font-weight:900;">HIRO AI <span style="color:#C8A24A;font-size:13px;">v5.9</span></h1>
               <div class="ha-small" style="color:#5A6B82;">株式会社HIROes｜現場AI＆プロファイリング</div>
             </div>
           </div>
@@ -1826,13 +1919,12 @@
               <input type="url" id="haSharedWorkerUrl" class="ha-input" value="${esc(sh.workerUrl || '')}" placeholder="https://xxxx.workers.dev（空欄でOK）">
               <label class="ha-lbl" style="margin-top:8px;">全社共通の使用モデル（404時は利用可能な最新モデルへ自動切替）</label>
               <select id="haSharedModel" class="ha-select">
-                <option value="gemini-3.8-flash" ${normalizeModelId(sh.model)==='gemini-3.8-flash'?'selected':''}>gemini-3.8-flash（推奨・最新GA・高速＆低コスト）</option>
-                <option value="gemini-3.7-flash" ${normalizeModelId(sh.model)==='gemini-3.7-flash'?'selected':''}>gemini-3.7-flash（安定版・自動ルーティング）</option>
-                <option value="gemini-3.5-flash-lite" ${normalizeModelId(sh.model)==='gemini-3.5-flash-lite'?'selected':''}>gemini-3.5-flash-lite（超軽量・最速）</option>
-                <option value="gemini-3.1-pro-preview" ${normalizeModelId(sh.model)==='gemini-3.1-pro-preview'?'selected':''}>gemini-3.1-pro-preview（高度推論・図面/契約向け）</option>
-                <option value="gemini-2.5-pro" ${normalizeModelId(sh.model)==='gemini-2.5-pro'?'selected':''}>gemini-2.5-pro（安定Pro版）</option>
+                <option value="gemini-3.8-flash" ${normalizeModelId(sh.model)==='gemini-3.8-flash'?'selected':''}>gemini-3.8-flash（推奨・最新正式版・高速＆無料枠対応）</option>
+                <option value="gemini-3.5-flash-lite" ${normalizeModelId(sh.model)==='gemini-3.5-flash-lite'?'selected':''}>gemini-3.5-flash-lite（超軽量・最速・無料枠大）</option>
+                <option value="gemini-3.6-flash" ${normalizeModelId(sh.model)==='gemini-3.6-flash'?'selected':''}>gemini-3.6-flash（安定Flash版）</option>
+                <option value="gemini-4-hydrogen" ${normalizeModelId(sh.model)==='gemini-4-hydrogen'?'selected':''}>gemini-4-hydrogen（高度推論・図面/契約向け）</option>
               </select>
-              ${state.aiTestStatus ? `<div class="${state.aiTestStatus.startsWith('✅') ? 'ha-alert-ok' : 'ha-alert-danger'}" style="margin-top:9px;font-size:12px;font-weight:700;">${esc(state.aiTestStatus)}</div>` : ''}
+              ${state.aiTestStatus ? `<div class="${state.aiTestStatus.startsWith('✅') ? 'ha-alert-ok' : 'ha-alert-danger'}" style="margin-top:9px;font-size:12px;font-weight:700;white-space:pre-line;word-break:break-word;">${esc(state.aiTestStatus)}</div>` : ''}
               <div style="display:flex;gap:7px;flex-wrap:wrap;margin-top:11px;">
                 <button type="button" class="ha-btn ha-btn-gold" style="flex:1;justify-content:center;" data-act="save-shared-ai">💾 全社へ保存・即時配信</button>
                 <button type="button" class="ha-btn ha-btn-navy" data-act="test-shared-ai" ${state.aiTesting ? 'disabled' : ''}>${state.aiTesting ? '⏳ テスト中...' : '🧪 接続テスト'}</button>
@@ -2019,7 +2111,7 @@
           <div class="ha-brand">
             <img src="icon-192.png" alt="HIRO AI" class="ha-logo-img">
             <div>
-              <div class="ha-brand-name">HIRO AI <span class="ha-ver">v5.8</span></div>
+              <div class="ha-brand-name">HIRO AI <span class="ha-ver">v5.9</span></div>
               <div class="ha-user-chip">${admin ? '👑' : '👤'} ${esc(u.name)}</div>
             </div>
           </div>
@@ -2472,7 +2564,8 @@
           );
           const usedM = state.lastResolvedModel || model;
           state.sharedAiDraft = { apiKey, workerUrl, model: usedM };
-          state.aiTestStatus = `✅ 接続テスト成功！（モデル：${usedM} ／ 応答：${reply.trim().slice(0, 40)}）このまま「全社へ保存・即時配信」を押してください。`;
+          const hostLbl = state.lastResolvedHost === 'vertex_express' ? 'Vertex Express' : state.lastResolvedHost === 'worker' ? 'Worker' : 'Gemini API';
+          state.aiTestStatus = `✅ 接続テスト成功！（${hostLbl}／${usedM}）\n応答：${reply.trim().slice(0, 40)}\nこのまま「全社へ保存・即時配信」を押してください。`;
           toast('✅ AI接続テスト成功！');
         } catch (err) {
           state.aiTestStatus = `❌ 接続テスト失敗：${err.message}`;
