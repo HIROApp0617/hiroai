@@ -1123,77 +1123,146 @@
         return text;
       };
 
-      // Worker URL takes priority if configured
-      if (workerUrl) {
-        return await callEndpoint(model, 'worker', 'header');
-      }
+      const waitMs = ms => new Promise(r => setTimeout(r, ms));
+      const isTransientErr = err => Boolean(err && [429, 500, 502, 503, 504].includes(err.status));
+      const isFallbackErr = err => Boolean(err && [404, 429, 500, 502, 503, 504].includes(err.status));
 
+      // Prefer user-selected model first, then low-congestion fast fallback models
       const candidates = Array.from(new Set([
         model,
-        'gemini-3.8-flash',
         'gemini-3.5-flash-lite',
         'gemini-3.6-flash',
+        'gemini-3.8-flash',
         'gemini-4-hydrogen',
       ]));
 
-      // 1) Try standard Gemini API with x-goog-api-key header (officially required for AQ. keys & works for AIza)
       let lastErr = null;
-      for (let i = 0; i < candidates.length; i++) {
-        try {
-          return await callEndpoint(candidates[i], 'gemini', 'header');
-        } catch (err) {
-          lastErr = err;
-          if (err.status === 404) continue;
-          break;
-        }
-      }
 
-      // 2) If 404 across static models on Gemini API, query models.list via x-goog-api-key header
-      if (lastErr && lastErr.status === 404) {
-        try {
-          const listResp = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', {
-            headers: { 'x-goog-api-key': cleanKey },
-          });
-          if (listResp.ok) {
-            const listJson = await listResp.json();
-            const available = (listJson.models || [])
-              .filter(m => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
-              .map(m => String(m.name || '').replace(/^models\//, ''))
-              .filter(n => n.startsWith('gemini') && !n.includes('tts') && !n.includes('image') && !n.includes('embedding') && !n.includes('live'));
-            const preferred = available.find(n => n.includes('3.8-flash'))
-              || available.find(n => n.includes('flash'))
-              || available[0];
-            if (preferred && !candidates.includes(preferred)) {
-              return await callEndpoint(preferred, 'gemini', 'header');
-            }
-          }
-        } catch (_) {}
-      }
-
-      // 3) If AQ. key got 401/403/0 on generativelanguage, try Vertex AI Express Mode endpoint!
-      if (isAqKey && lastErr && (lastErr.status === 401 || lastErr.status === 403 || lastErr.status === 0)) {
-        for (let i = 0; i < Math.min(3, candidates.length); i++) {
+      // 0) Worker URL takes priority if configured (with 503/429 retry + {model} fallback + automatic direct-API failover)
+      if (workerUrl) {
+        const workerModels = workerUrl.includes('{model}') ? candidates : [model];
+        for (let i = 0; i < workerModels.length; i++) {
+          const wm = workerModels[i];
           try {
-            return await callEndpoint(candidates[i], 'vertex_express', 'header');
-          } catch (vErr) {
-            if (vErr.status === 404) continue;
-            // Also try ?key= on vertex_express once if header was rejected by CORS/auth
-            if (vErr.status === 0 || vErr.status === 401) {
+            return await callEndpoint(wm, 'worker', 'header');
+          } catch (wErr) {
+            lastErr = wErr;
+            if (isTransientErr(wErr)) {
+              await waitMs(1200);
               try {
-                return await callEndpoint(candidates[i], 'vertex_express', 'query');
-              } catch (_) {}
+                return await callEndpoint(wm, 'worker', 'header');
+              } catch (wErr2) {
+                lastErr = wErr2;
+              }
             }
+            if (isFallbackErr(lastErr) && i + 1 < workerModels.length) continue;
             break;
           }
         }
+        // If no direct API key is configured, stop here with helpful error; otherwise failover to direct Gemini API
+        if (!cleanKey) {
+          if (lastErr) {
+            let hint = '';
+            if (lastErr.status === 503) {
+              hint = '【対処】Cloudflare Worker先のAIモデルが一時的に混雑しています(503)。10〜30秒待って再試行するか、APIキーも併記すると混雑時に別モデルへ自動切替できます。';
+            } else if (lastErr.status === 429) {
+              hint = '【対処】回数上限(429)に達しています。1分ほど待って再試行してください。';
+            }
+            if (hint) throw new Error(`${lastErr.message}\n${hint}`);
+            throw lastErr;
+          }
+        }
       }
 
-      // 4) If AIza key failed with header (e.g. CORS/proxy quirk), fallback once to ?key=
-      if (!isAqKey && lastErr && (lastErr.status === 0 || lastErr.status === 401)) {
-        try {
-          return await callEndpoint(candidates[0], 'gemini', 'query');
-        } catch (qErr) {
-          lastErr = qErr;
+      // 1) Try standard Gemini API with x-goog-api-key header (retry primary once on 503/429, then auto-fallback across models)
+      if (cleanKey) {
+        for (let i = 0; i < candidates.length; i++) {
+          const cm = candidates[i];
+          try {
+            return await callEndpoint(cm, 'gemini', 'header');
+          } catch (err) {
+            lastErr = err;
+            if (i === 0 && isTransientErr(err)) {
+              await waitMs(1000);
+              try {
+                return await callEndpoint(cm, 'gemini', 'header');
+              } catch (err2) {
+                lastErr = err2;
+              }
+            }
+            if (isFallbackErr(lastErr)) continue;
+            break;
+          }
+        }
+
+        // 2) If all static candidates failed with 404/503/429/5xx, dynamically discover available models via models.list
+        if (lastErr && isFallbackErr(lastErr)) {
+          try {
+            let listResp = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', {
+              headers: { 'x-goog-api-key': cleanKey },
+            });
+            if (!listResp.ok && !isAqKey) {
+              listResp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?pageSize=200&key=${encodeURIComponent(cleanKey)}`);
+            }
+            if (listResp.ok) {
+              const listJson = await listResp.json();
+              const available = (listJson.models || [])
+                .filter(m => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
+                .map(m => String(m.name || '').replace(/^models\//, ''))
+                .filter(n => n.startsWith('gemini') && !/(tts|image|embedding|live|audio|robotics|computer-use)/i.test(n));
+              const scoreModel = n => {
+                if (n.includes('flash-lite')) return 0;
+                if (n.includes('flash')) return 1;
+                return 2;
+              };
+              const extras = available
+                .filter(n => !candidates.includes(n))
+                .sort((a, b) => scoreModel(a) - scoreModel(b) || b.localeCompare(a))
+                .slice(0, 4);
+              for (let j = 0; j < extras.length; j++) {
+                try {
+                  return await callEndpoint(extras[j], 'gemini', 'header');
+                } catch (eErr) {
+                  lastErr = eErr;
+                  if (isFallbackErr(eErr)) continue;
+                  break;
+                }
+              }
+            }
+          } catch (_) {}
+        }
+
+        // 3) If AQ. key failed with 401/403/0/404/503/429 on generativelanguage, try Vertex AI Express Mode endpoint!
+        if (isAqKey && lastErr && (lastErr.status === 401 || lastErr.status === 403 || lastErr.status === 0 || isFallbackErr(lastErr))) {
+          for (let i = 0; i < Math.min(3, candidates.length); i++) {
+            try {
+              return await callEndpoint(candidates[i], 'vertex_express', 'header');
+            } catch (vErr) {
+              lastErr = vErr;
+              if (vErr.status === 0 || vErr.status === 401) {
+                try {
+                  return await callEndpoint(candidates[i], 'vertex_express', 'query');
+                } catch (vErr2) {
+                  lastErr = vErr2;
+                }
+              }
+              if (isFallbackErr(lastErr)) continue;
+              break;
+            }
+          }
+        }
+
+        // 4) If AIza key failed with header (e.g. CORS/proxy quirk), fallback across candidates with ?key=
+        if (!isAqKey && lastErr && (lastErr.status === 0 || lastErr.status === 401)) {
+          for (let i = 0; i < Math.min(3, candidates.length); i++) {
+            try {
+              return await callEndpoint(candidates[i], 'gemini', 'query');
+            } catch (qErr) {
+              lastErr = qErr;
+              if (isFallbackErr(qErr)) continue;
+              break;
+            }
+          }
         }
       }
 
@@ -1205,9 +1274,9 @@
         } else if (lastErr.status === 403) {
           hint = '【対処】権限エラー(403)です。APIキーの制限（リファラー制限に hiroapp0617.github.io が入っていない等）またはAPI有効化を確認してください。';
         } else if (lastErr.status === 429) {
-          hint = '【対処】無料枠の回数上限(429)に達しています。1分ほど待つか、モデルを gemini-3.5-flash-lite に変更して試してください。';
+          hint = '【対処】無料枠の回数上限(429)に達しています（別モデル自動切替後も上限）。1分ほど待ってから再試行してください。';
         } else if (lastErr.status === 503) {
-          hint = '【対処】GoogleのAIサーバーが一時的に混雑しています(503)。10〜30秒おいてもう一度押してください。';
+          hint = '【対処】GoogleのAIサーバー全体が一時的に高負荷です(503・複数モデル自動切替後も混雑)。30秒〜1分ほどおいてもう一度押してください。';
         } else if (lastErr.status === 0) {
           hint = '【対処】ブラウザからの直接通信がブロックされました。Cloudflare Worker URL 経由での接続をおすすめします。';
         }
@@ -2523,10 +2592,17 @@
               <input type="password" id="haSharedApiKey" class="ha-input" value="${esc(sh.apiKey || '')}" placeholder="AQ... または AIza...">
               <label class="ha-lbl" style="margin-top:8px;">Cloudflare Worker URL（任意・空欄のままでOK／入力すると優先使用）</label>
               <input type="url" id="haSharedWorkerUrl" class="ha-input" value="${esc(sh.workerUrl || '')}" placeholder="https://xxxx.workers.dev（空欄でOK）">
-              <label class="ha-lbl" style="margin-top:8px;">全社共通の使用モデル（404時は利用可能な最新モデルへ自動切替）</label>
+              <label class="ha-lbl" style="margin-top:8px;">全社共通の使用モデル（503混雑・429・404時は自動で安定モデルへ切替）</label>
               <select id="haSharedModel" class="ha-select">
+                ${(() => {
+                  const curM = normalizeModelId(sh.model);
+                  const presets = ['gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-3.6-flash', 'gemini-4-hydrogen'];
+                  return (!presets.includes(curM) && curM)
+                    ? `<option value="${esc(curM)}" selected>${esc(curM)}（自動検出・稼働確認済モデル）</option>`
+                    : '';
+                })()}
                 <option value="gemini-3.8-flash" ${normalizeModelId(sh.model)==='gemini-3.8-flash'?'selected':''}>gemini-3.8-flash（推奨・最新正式版・高速＆無料枠対応）</option>
-                <option value="gemini-3.5-flash-lite" ${normalizeModelId(sh.model)==='gemini-3.5-flash-lite'?'selected':''}>gemini-3.5-flash-lite（超軽量・最速・無料枠大）</option>
+                <option value="gemini-3.5-flash-lite" ${normalizeModelId(sh.model)==='gemini-3.5-flash-lite'?'selected':''}>gemini-3.5-flash-lite（超軽量・最速・混雑回避に最適）</option>
                 <option value="gemini-3.6-flash" ${normalizeModelId(sh.model)==='gemini-3.6-flash'?'selected':''}>gemini-3.6-flash（安定Flash版）</option>
                 <option value="gemini-4-hydrogen" ${normalizeModelId(sh.model)==='gemini-4-hydrogen'?'selected':''}>gemini-4-hydrogen（高度推論・図面/契約向け）</option>
               </select>
@@ -3253,7 +3329,10 @@
           const usedM = state.lastResolvedModel || model;
           state.sharedAiDraft = { apiKey, workerUrl, model: usedM };
           const hostLbl = state.lastResolvedHost === 'vertex_express' ? 'Vertex Express' : state.lastResolvedHost === 'worker' ? 'Worker' : 'Gemini API';
-          state.aiTestStatus = `✅ 接続テスト成功！（${hostLbl}／${usedM}）\n応答：${reply.trim().slice(0, 40)}\nこのまま「全社へ保存・即時配信」を押してください。`;
+          const fbNote = (usedM !== model || (workerUrl && state.lastResolvedHost !== 'worker'))
+            ? '\n※選択先が混雑(503)等だったため、稼働中の安定ルートへ自動切替して成功しました。'
+            : '';
+          state.aiTestStatus = `✅ 接続テスト成功！（${hostLbl}／${usedM}）${fbNote}\n応答：${reply.trim().slice(0, 40)}\nこのまま「全社へ保存・即時配信」を押してください。`;
           toast('✅ AI接続テスト成功！');
         } catch (err) {
           state.aiTestStatus = `❌ 接続テスト失敗：${err.message}`;
